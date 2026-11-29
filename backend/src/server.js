@@ -3,6 +3,8 @@ import './config/env.js'
 // dotenv.config()
 import cors from 'cors'
 import express, { json } from 'express'
+import helmet from 'helmet'
+import cookieParser from 'cookie-parser'
 import morgan from 'morgan'
 import logger from './utils/logger.js'
 import connectDB from './config/db.js'
@@ -15,18 +17,33 @@ import analyticRoute from './routes/analytics.route.js'
 
 
 const app=express()
+app.use(helmet())
 const PORT=process.env.PORT||3000
 
 app.use(cors({
-    origin:process.env.FRONTEND_URL||'http://localhost:5173'
+    origin:process.env.FRONTEND_URL||'http://localhost:5173',credentials:true
 }))
-app.use(express.json())
+app.use(cookieParser())
+app.use(express.json({limit:'1mb'}))
+
 app.use(morgan(':method :url :status :response-time ms',{
     stream:{
         write:(message)=>logger.info(message.trim())
     }
 }))
 // connectDB()
+
+//reject cross-origin state-changing requests
+app.use('/api',(req,res,next)=>{
+    const safeMethods=['GET','HEAD','OPTIONS']
+
+    if(safeMethods.includes(req.method))
+        return next
+    if(req.headers.origin!==process.env.FRONTEND_URL)
+        return res.status(403).json({success:false,message:'Request origin not allowed'})
+
+    next()
+})
 
 app.use('/api/transactions',transactionRoutes)
 app.use('/api/users',userRoutes)

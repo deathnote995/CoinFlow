@@ -4,6 +4,7 @@ import { sendEmailAlert } from '../utils/email.service.js';
 import logger from '../utils/logger.js';
 import generateToken from '../utils/generateToken.js';
 import { validatePassword } from '../utils/password.util.js';
+import { authCookieOptions,AUTH_COOKIE_MAX_AGE,AUTH_COOKIE_NAME } from '../utils/authCookie.js';
 
 const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 

@@ -1,10 +1,25 @@
+// import jwt from 'jsonwebtoken'
+
+// const generateToken=(userId)=>{
+//     return jwt.sign(
+//         {id:userId},
+//         process.env.JWT_SECRET,
+//         {expiresIn:process.env.JWT_EXPIRES_IN||'7d'}
+//     )
+// }
+
+// export default generateToken
+
 import jwt from 'jsonwebtoken'
 
-const generateToken=(userId)=>{
+const generateToken = (userId) => {
     return jwt.sign(
-        {id:userId},
+        { id: userId.toString() },
         process.env.JWT_SECRET,
-        {expiresIn:process.env.JWT_EXPIRES_IN||'7d'}
+        {
+            algorithm: 'HS256',
+            expiresIn: JWT_EXPIRES_IN||'1h'
+        }
     )
 }
 
