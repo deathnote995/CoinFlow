@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthSplitLayout from "../auth/AuthSplitLayout";
 import { loginUser } from "../../services/authApi";
+import { useAuthStore } from "../../store/useAuthStore";
 
 const LoginPage = () => {
   const [email, setEmail] = useState("");
@@ -9,6 +10,7 @@ const LoginPage = () => {
   const [loading,setLoading]=useState(false)
   const [error,setError]=useState("")
   const navigate=useNavigate()
+  const login=useAuthStore(state=>state.login)
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -17,8 +19,11 @@ const LoginPage = () => {
     setError("")
     setLoading(true)
     try {
-      const response=await loginUser({email:email.trim().toLowerCase(),password})      
-      navigate("/dashboard",{state:{email:email.trim().toLowerCase(),userId:response.userId}})
+      // const response=await loginUser({email:email.trim().toLowerCase(),password})      
+      const response=await login({email:email.trim().toLowerCase(),password})
+      setPassword("")
+      // navigate("/dashboard",{state:{email:email.trim().toLowerCase(),userId:response.userId}})
+      navigate("/dashboard",{replace:true})
     } catch (error) {
       setError(error.message)
     } finally {
@@ -83,7 +88,7 @@ const LoginPage = () => {
           )}
 
           <button disabled={loading || !email || !password} type="submit" className="cf-btn-primary w-full py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60">
-            Login
+            {loading?'Logging In':'Login'}
           </button>
           
               <p className="text-center">

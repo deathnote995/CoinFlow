@@ -18,7 +18,7 @@ const generateToken = (userId) => {
         process.env.JWT_SECRET,
         {
             algorithm: 'HS256',
-            expiresIn: JWT_EXPIRES_IN||'1h'
+            expiresIn: process.env.JWT_EXPIRES_IN||'1h'
         }
     )
 }

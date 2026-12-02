@@ -38,7 +38,7 @@ app.use('/api',(req,res,next)=>{
     const safeMethods=['GET','HEAD','OPTIONS']
 
     if(safeMethods.includes(req.method))
-        return next
+        return next()
     if(req.headers.origin!==process.env.FRONTEND_URL)
         return res.status(403).json({success:false,message:'Request origin not allowed'})
 

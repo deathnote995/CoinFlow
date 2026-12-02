@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import Footer from "./Footer";
 import { useDashboardStore } from "../../store/useDashboardStore.js";
 import { useThemeStore } from "../../store/useThemeStore.js";
+import { useAuthStore } from "../../store/useAuthStore.js";
 import ThemeToggleButton from "../common/ThemeToggleButton.jsx";
 
 const NAV_ITEMS = [
@@ -14,6 +15,12 @@ const NAV_ITEMS = [
 
 const AppSidebarShell = ({ pageTitle, pageSubtitle, children }) => {
     const location = useLocation();
+    const navigate=useNavigate()
+
+    const logout=useAuthStore(state=>state.logout)
+    const [loggingOut,setLoggingOut]=useState(false)
+    const [logoutError,setLogoutError]=useState("")
+
     const [sidebarOpen, setSidebarOpen] = useState(false);
 
     const accountPlan = useDashboardStore((s) => s.accountPlan);
@@ -26,6 +33,22 @@ const AppSidebarShell = ({ pageTitle, pageSubtitle, children }) => {
     // const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
     const isFamily = accountPlan === "family";
+
+    const handleLogout=async()=>{
+        if(loggingOut) return
+
+        setLoggingOut(true)
+        setLogoutError("")
+
+        try{
+            await logout()
+            navigate("/login",{replace:true})
+        } catch(error){
+            setLogoutError('Unable to logout. Please try again.')
+        } finally{
+            setLoggingOut(false)
+        }
+    }
 
     return (
         <div
@@ -148,13 +171,16 @@ const AppSidebarShell = ({ pageTitle, pageSubtitle, children }) => {
                                 {currentUser.email}
                             </p>
                         </div>
-                        <Link
-                            to="/login"
+                        <button
+                            // to="/login"
+                            type="button"
+                            onClick={handleLogout}
+                            disabled={loggingOut}
                             style={{ borderColor: "var(--border-color)" }}
-                            className="block rounded-lg border px-3 py-2 text-center text-xs font-semibold hover:opacity-80"
+                            className="block rounded-lg border px-3 py-2 text-center text-xs font-semibold hover:opacity-80 disabled:opacity-50"
                         >
-                            Logout
-                        </Link>
+                            {loggingOut?"Logging Out...":"Logout"}
+                        </button>
                     </div>
                 </aside>
 

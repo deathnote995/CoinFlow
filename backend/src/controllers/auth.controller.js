@@ -153,10 +153,10 @@ export const userLogin=async(req,res)=>{
     try{
         const {email,password}=req.body
 
-        if(!email||!password)
+        if(!email.trim()||!password||typeof email!=='string'||typeof password!=='string')
             return res.status(404).json({success:false,message:'Both feilds are required'})
         
-        const user=await User.findOne({email:email.toLowerCase()}).select('+password')
+        const user=await User.findOne({email:email.trim().toLowerCase()}).select('+password')
         if(!user)
             return res.status(401).json({success:false,message:'Invalid email or password'})
         
@@ -168,20 +168,29 @@ export const userLogin=async(req,res)=>{
             return res.status(403).json({message:'Email not verified,please verify your email using the OTP sent to your mail',userId:user._id})
         
         const token=generateToken(user._id)
-        
+
+        res.cookie(AUTH_COOKIE_NAME,token,{...authCookieOptions,maxAge:AUTH_COOKIE_MAX_AGE})
+
+        res.set('Cache-Control','no-store')        
         logger.info(`User logged in: ${user.email}`)
         
         res.status(200).json({
             status:'SUCCESS',
-            token,
             user:{
                 id:user._id,
                 name:user.name,
-                email:user.email
+                email:user.email,
+                phone:user.phone||''
             }})
             
         } catch(error){            
             logger.error(`Error while logging in: ${error.message}`)
             return res.status(500).json({success:false,message:'Some server error during login',error:error.message})
     }
+}
+
+export const userLogout=(req,res)=>{
+    res.clearCookie(AUTH_COOKIE_NAME,authCookieOptions)
+    res.set('Cache-Control','no-store')
+    return res.status(200).json({success:true,message:'Logged out successfully'})
 }

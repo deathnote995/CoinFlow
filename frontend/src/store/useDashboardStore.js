@@ -64,6 +64,34 @@ export const useDashboardStore = create((set, get) => ({
     endDate: "",
   },
 
+resetDashboard: () => {
+    set({
+        currentUser: {
+            id: null,
+            name: '',
+            email: '',
+            phNumber: ''
+        },
+
+        accountPlan: 'individual',
+        dashboardView: 'personal',
+
+        familyMembers: [],
+        wallets: [],
+        transactions: [],
+
+        loading: false,
+        error: null,
+        maximizedChartId: null,
+
+        dateRange: {
+            preset: 'all',
+            startDate: '',
+            endDate: ''
+        }
+    })
+},
+
   setCurrentUser: (user) =>
     set({
       currentUser: user || { id: null, name: "", email: "" },

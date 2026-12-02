@@ -28,20 +28,36 @@ export const createUser=async(req,res)=>{
 
 // Get user profile details
 export const getUserProfile = async (req, res) => {
-    try {
-        // const { userId } = req.params;
-        const userId=req.user._id
-        const user = await User.findById(userId).select('-password');
+    // try {
+    //     // const { userId } = req.params;
+    //     const userId=req.user._id
+    //     const user = await User.findById(userId).select('-password');
         
-        if (!user) {
-            return res.status(404).json({ success: false, message: 'User not found' });
-        }
+    //     if (!user) {
+    //         return res.status(404).json({ success: false, message: 'User not found' });
+    //     }
 
-        return res.status(200).json({ success: true, data: user });
-    } catch (error) {
-        logger.error(`Error fetching user profile: ${error.message}`);
-        return res.status(500).json({ success: false, message: 'Server error', error: error.message });
-    }
+    //     return res.status(200).json({ success: true, data: user });
+    // } catch (error) {
+    //     logger.error(`Error fetching user profile: ${error.message}`);
+    //     return res.status(500).json({ success: false, message: 'Server error', error: error.message });
+    // }
+// logger.info('[PROFILE] Controller entered')
+        const user = req.user
+//  logger.info('[PROFILE] Sending profile response')
+    return res.status(200).json({
+        success: true,
+        data: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone || '',
+            isEmailVerified: user.isEmailVerified,
+            balanceAlertThreshold: user.balanceAlertThreshold,
+            themePreference: user.themePreference,
+            createdAt: user.createdAt
+        }
+    })
 }
 
 // Update user settings (name, phone, balanceAlertThreshold, themePreference)
@@ -63,7 +79,7 @@ export const updateUserProfile = async (req, res) => {
             userId,
             updateData,
             { new: true, runValidators: true }
-        ).select('-password');
+        ).select('-password -otpCode -otpExpire');
 
         if (!updatedUser) {
             return res.status(404).json({ success: false, message: 'User not found' });

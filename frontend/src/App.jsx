@@ -10,20 +10,35 @@ import WalletsPage from "./components/pages/WalletsPage";
 import EmailVerificationPage from "./components/pages/EmailVerificationPage";
 import ForgotPasswordPage from "./components/pages/ForgotPasswordPage";
 
+import ProtectedRoute from "./components/auth/ProtectedRoute";
+import { useAuthStore } from "./store/useAuthStore";
+import { useEffect } from "react";
+
 const App = () => {
+  const initializeAuth=useAuthStore(state=>state.initializeAuth)
+
+  useEffect(()=>{
+    initializeAuth()
+  },
+    [initializeAuth])
   return (
     <BrowserRouter>
       <Routes>
+        {/*Public Routes*/}
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/dashboard" element={<DashboardPage />}/>
-        <Route path="/transactions" element={<TransactionsHistoryPage />} />
-        <Route path="/family" element={<FamilyMembersPage />} />
-        <Route path="/settings" element={<ProfileSettingsPage />} />
-        <Route path="/wallets" element={<WalletsPage />} />
         <Route path="/verify" element={<EmailVerificationPage/>}/> 
         <Route path="/forgetPass" element={<ForgotPasswordPage/>} />
+
+        {/*Authenticated Routes*/}
+        <Route element={<ProtectedRoute/>}>
+          <Route path="/dashboard" element={<DashboardPage />}/>
+          <Route path="/transactions" element={<TransactionsHistoryPage />} />
+          <Route path="/family" element={<FamilyMembersPage />} />
+          <Route path="/settings" element={<ProfileSettingsPage />} />
+          <Route path="/wallets" element={<WalletsPage />} />
+        </Route>
       </Routes>
     </BrowserRouter>
   );
