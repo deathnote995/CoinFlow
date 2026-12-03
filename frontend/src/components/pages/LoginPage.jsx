@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, replace, useNavigate } from "react-router-dom";
 import AuthSplitLayout from "../auth/AuthSplitLayout";
 import { loginUser } from "../../services/authApi";
 import { useAuthStore } from "../../store/useAuthStore";
@@ -25,6 +25,11 @@ const LoginPage = () => {
       // navigate("/dashboard",{state:{email:email.trim().toLowerCase(),userId:response.userId}})
       navigate("/dashboard",{replace:true})
     } catch (error) {
+      if(error.status===403 && error.data?.code==='EMAIL_NOT_VERIFIED'){
+        console.log("hello")
+        navigate('/verify',{replace:true,state:{userId:error.data.userId,email:error.data.email}})
+        return
+      }
       setError(error.message)
     } finally {
       setLoading(false)

@@ -5,90 +5,307 @@ import logger from '../utils/logger.js';
 import generateToken from '../utils/generateToken.js';
 import { validatePassword } from '../utils/password.util.js';
 import { authCookieOptions,AUTH_COOKIE_MAX_AGE,AUTH_COOKIE_NAME } from '../utils/authCookie.js';
+import { createOtpChallenge, hashOtp, isValidOtpFormat, OTP_PURPOSE, OTP_MAX_ATTEMPTS } from '../utils/otp.util.js';
 
-const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
-
+// const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+//LOGIC for both registration and otp generation is updated 
 // 1. Register User & Trigger Email 2FA OTP
+// export const registerUser = async (req, res) => {
+//     try {
+//         const { name, email, phone, password, balanceAlertThreshold } = req.body;
+//         const passwordErr=validatePassword(password)
+
+//         if (!name || !email || !password) {
+//             return res.status(400).json({ success: false, message: 'Please provide name, email, and password.' });
+//         }
+
+//         if(passwordErr)
+//             return res.status(400).json({success:false,message:passwordErr})
+
+//         const existingUser = await User.findOne({ email });
+//         if (existingUser) {
+//             return res.status(400).json({ success: false, message: 'User with this email already exists.' });
+//         }
+
+//         const otp = generateOTP();
+//         const otpExpire = Date.now() + 10 * 60 * 1000; // Valid for 10 minutes
+
+//         const user = await User.create({
+//             name,
+//             email,
+//             phone: phone || '',
+//             password,
+//             balanceAlertThreshold: balanceAlertThreshold || 500,
+//             otpCode: otp,
+//             otpExpire,
+//             isEmailVerified: false
+//         });
+
+//         // Send 2FA verification OTP via Email (Free of cost!)
+//         await sendEmailAlert(
+//             email, 
+//             'Verify Your CoinFlow Account', 
+//             `<h3>Welcome to CoinFlow, ${name}</h3><p>Your email verification OTP is: <b>${otp}</b></p><p>This code is valid for 10 minutes.</p>`
+//         );
+
+//         logger.info(`User registered, awaiting email 2FA verification: ${email}`);
+//         return res.status(201).json({
+//             success: true,
+//             message: 'Registration successful. Please check your email for the verification OTP.',
+//             userId: user._id
+//         });
+//     } catch (error) {
+//         logger.error(`Registration error: ${error.message}`);
+//         return res.status(500).json({ success: false, message: 'Server error during registration', error: error.message });
+//     }
+// };
+
+// 1. Register User & Trigger Email Verification OTP
+
 export const registerUser = async (req, res) => {
     try {
-        const { name, email, phone, password, balanceAlertThreshold } = req.body;
-        const passwordErr=validatePassword(password)
+        const {name,email,phone,password,balanceAlertThreshold} = req.body || {};
 
-        if (!name || !email || !password) {
-            return res.status(400).json({ success: false, message: 'Please provide name, email, and password.' });
-        }
+        // Validate required fields
+        if (typeof name !== 'string' ||!name.trim() ||typeof email !== 'string' ||!email.trim() ||typeof password !== 'string' ||!password) 
+            return res.status(400).json({success: false,message: 'Please provide name, email, and password.'});
 
-        if(passwordErr)
-            return res.status(400).json({success:false,message:passwordErr})
+        // Validate password strength
+        const passwordErr = validatePassword(password);
 
-        const existingUser = await User.findOne({ email });
+        if (passwordErr) 
+            return res.status(400).json({success: false,message: passwordErr});
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Check if user already exists
+        const existingUser = await User.findOne({
+            email: normalizedEmail
+        });
+
         if (existingUser) {
-            return res.status(400).json({ success: false, message: 'User with this email already exists.' });
+            return res.status(400).json({
+                success: false,
+                message: 'User with this email already exists.'
+            });
         }
 
-        const otp = generateOTP();
-        const otpExpire = Date.now() + 10 * 60 * 1000; // Valid for 10 minutes
-
-        const user = await User.create({
-            name,
-            email,
+        // Create user document without saving it yet
+        const user = new User({
+            name: name.trim(),
+            email: normalizedEmail,
             phone: phone || '',
             password,
-            balanceAlertThreshold: balanceAlertThreshold || 500,
-            otpCode: otp,
-            otpExpire,
+            balanceAlertThreshold: balanceAlertThreshold ?? 500,
             isEmailVerified: false
         });
 
-        // Send 2FA verification OTP via Email (Free of cost!)
-        await sendEmailAlert(
-            email, 
-            'Verify Your CoinFlow Account', 
-            `<h3>Welcome to CoinFlow, ${name}</h3><p>Your email verification OTP is: <b>${otp}</b></p><p>This code is valid for 10 minutes.</p>`
-        );
-
-        logger.info(`User registered, awaiting email 2FA verification: ${email}`);
-        return res.status(201).json({
-            success: true,
-            message: 'Registration successful. Please check your email for the verification OTP.',
-            userId: user._id
+        // Generate secure OTP and its hashed challenge
+        const { otp, challenge } = createOtpChallenge({
+            userId: user._id,
+            purpose: OTP_PURPOSE.EMAIL_VERIFICATION
         });
-    } catch (error) {
-        logger.error(`Registration error: ${error.message}`);
-        return res.status(500).json({ success: false, message: 'Server error during registration', error: error.message });
-    }
-};
 
-// 2. Verify Email 2FA OTP
-export const verifyEmailOTP = async (req, res) => {
-    try {
-        const { userId, otp } = req.body;
+        // Store only the hashed OTP challenge
+        user.emailVerificationOtp = challenge;
 
-        const user = await User.findById(userId);
-        if (!user) {
-            return res.status(404).json({ success: false, message: 'User not found.' });
-        }
-
-        if (user.isEmailVerified) {
-            return res.status(400).json({ success: false, message: 'Email is already verified.' });
-        }
-
-        if (user.otpCode !== otp || user.otpExpire < Date.now()) {
-            return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
-        }
-
-        user.isEmailVerified = true;
-        user.otpCode = undefined;
-        user.otpExpire = undefined;
+        // Save user and OTP challenge together
+        // Password is hashed by the existing pre-save hook
         await user.save();
 
-        logger.info(`Email successfully verified for user: ${user.email}`);
-        return res.status(200).json({ success: true, message: 'Email verified successfully! You can now log in.' });
+        // Send original OTP through email
+        await sendEmailAlert(
+            user.email,
+            'Verify Your CoinFlow Account',
+            `<h3>Welcome to CoinFlow</h3>
+             <p>Your email verification OTP is: <b>${otp}</b></p>
+             <p>This code is valid for 10 minutes.</p>`
+        );
+
+        logger.info(`User registered, awaiting email verification: ${user._id}`);
+
+        return res.status(201).json({success: true,message: 'Registration successful. Please check your email for the verification OTP.',userId: user._id});
+
     } catch (error) {
-        logger.error(`OTP verification error: ${error.message}`);
-        return res.status(500).json({ success: false, message: 'Server error during verification' });
+
+        // Handle duplicate email insertion
+        if (error.code === 11000) 
+            return res.status(400).json({success: false,message: 'User with this email already exists.'});
+
+        logger.error(`Registration error: ${error.name}`);
+
+        return res.status(500).json({success: false,message: 'Server error during registration'});
     }
 };
+
+
+//VERFY OTP also changed
+// 2. Verify Email 2FA OTP
+// export const verifyEmailOTP = async (req, res) => {
+//     try {
+//         const { userId, otp } = req.body;
+
+//         const user = await User.findById(userId);
+//         if (!user) {
+//             return res.status(404).json({ success: false, message: 'User not found.' });
+//         }
+
+//         if (user.isEmailVerified) {
+//             return res.status(400).json({ success: false, message: 'Email is already verified.' });
+//         }
+
+//         if (user.otpCode !== otp || user.otpExpire < Date.now()) {
+//             return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+//         }
+
+//         user.isEmailVerified = true;
+//         user.otpCode = undefined;
+//         user.otpExpire = undefined;
+//         await user.save();
+
+//         logger.info(`Email successfully verified for user: ${user.email}`);
+//         return res.status(200).json({ success: true, message: 'Email verified successfully! You can now log in.' });
+//     } catch (error) {
+//         logger.error(`OTP verification error: ${error.message}`);
+//         return res.status(500).json({ success: false, message: 'Server error during verification' });
+//     }
+// };
+
+// 2. Verify Email OTP
+
+export const verifyEmailOTP = async (req, res) => {
+    try {
+        const { userId, otp } = req.body || {};
+
+        // Validate incoming request
+        if (typeof userId !== 'string' ||!/^[a-fA-F0-9]{24}$/.test(userId) ||!isValidOtpFormat(otp)) 
+            return res.status(400).json({success: false,message: 'Invalid verification request.'});
+        
+
+        // Retrieve user and explicitly select hidden OTP challenge
+        const user = await User.findById(userId).select('isEmailVerified +emailVerificationOtp');
+
+        if (!user) 
+            return res.status(400).json({success: false,message: 'Invalid verification request.'});
+        
+
+        if (user.isEmailVerified) 
+            return res.status(400).json({success: false,message: 'Email is already verified.'});
+
+        const challenge = user.emailVerificationOtp;
+
+        // Check whether OTP exists and is still valid
+        if (!challenge ||challenge.expiresAt.getTime() <= Date.now()) 
+            return res.status(400).json({success: false,message: 'OTP has expired. Please request a new OTP.'});
+        
+
+        // Check persistent failed attempt counter
+        if (challenge.attempts >= OTP_MAX_ATTEMPTS) 
+            return res.status(429).json({success: false,message: 'Maximum OTP attempts exceeded. Please request a new OTP.'});
+
+        // Hash the OTP submitted by the user
+        const submittedHash = hashOtp({
+            otp,
+            userId: user._id,
+            purpose: OTP_PURPOSE.EMAIL_VERIFICATION,
+            challengeId: challenge.challengeId
+        });
+
+        // Common conditions for atomic database updates
+        const activeChallengeFilter = {
+            _id: user._id,
+
+            isEmailVerified: false,
+
+            'emailVerificationOtp.challengeId':
+                challenge.challengeId,
+
+            'emailVerificationOtp.expiresAt': {
+                $gt: new Date()
+            },
+
+            'emailVerificationOtp.attempts': {
+                $lt: OTP_MAX_ATTEMPTS
+            }
+        };
+
+        // Attempt to verify the correct OTP atomically
+        const verifiedUser = await User.findOneAndUpdate(
+            {
+                ...activeChallengeFilter,
+
+                'emailVerificationOtp.hash': submittedHash
+            },
+            {
+                $set: {
+                    isEmailVerified: true
+                },
+
+                $unset: {
+                    emailVerificationOtp: '',
+                    otpCode: '',
+                    otpExpire: ''
+                }
+            },
+            {
+                new: true
+            }
+        ).select('_id isEmailVerified');
+
+        // OTP verification successful
+        if (verifiedUser) {
+
+            logger.info(`Email successfully verified for user: ${verifiedUser._id}`);
+
+            return res.status(200).json({success: true,message: 'Email verified successfully! You can now log in.'});
+        }
+
+        // Incorrect OTP: increment failed attempts atomically
+        const failedAttempt = await User.findOneAndUpdate(
+            {
+                ...activeChallengeFilter,
+
+                'emailVerificationOtp.expiresAt': {
+                    $gt: new Date()
+                },
+
+                'emailVerificationOtp.hash': {
+                    $ne: submittedHash
+                }
+            },
+            {
+                $inc: {
+                    'emailVerificationOtp.attempts': 1
+                }
+            },
+            {
+                new: true
+            }
+        ).select('+emailVerificationOtp');
+
+        // OTP may have expired or been consumed concurrently
+        if (!failedAttempt) 
+            return res.status(400).json({success: false,message: 'OTP is no longer valid. Please try again.'});
+        
+
+        const remainingAttempts = OTP_MAX_ATTEMPTS - failedAttempt.emailVerificationOtp.attempts;
+
+        // All attempts exhausted
+        if (remainingAttempts <= 0) 
+            return res.status(429).json({success: false,message: 'Maximum OTP attempts exceeded. Please request a new OTP.',remainingAttempts: 0});
+        
+
+        // Incorrect OTP with remaining attempts
+        return res.status(400).json({success: false,message: `Invalid OTP. ${remainingAttempts} attempts remaining.`,remainingAttempts});
+
+    } catch (error) {
+
+        logger.error(`OTP verification error: ${error.name}`);
+
+        return res.status(500).json({success: false,message: 'Server error during verification'});
+    }
+};
+
 
 // 3. Request Password Reset OTP (Forgot Password)
 export const forgotPassword = async (req, res) => {
@@ -164,9 +381,11 @@ export const userLogin=async(req,res)=>{
         if(!isMatch)
             return res.status(401).json({success:false,message:'Invalid email or password'})
         
+        // if(!user.isEmailVerified)
+        //     return res.status(403).json({message:'Email not verified,please verify your email using the OTP sent to your mail',userId:user._id})
         if(!user.isEmailVerified)
-            return res.status(403).json({message:'Email not verified,please verify your email using the OTP sent to your mail',userId:user._id})
-        
+            return res.status(403).json({sucess:false,message:"Please verify your email",code:'EMAIL_NOT_VERIFIED',userId:user._id,email:user.email})
+
         const token=generateToken(user._id)
 
         res.cookie(AUTH_COOKIE_NAME,token,{...authCookieOptions,maxAge:AUTH_COOKIE_MAX_AGE})

@@ -15,6 +15,7 @@ import walletRoutes from './routes/wallet.route.js'
 import authRoutes from './routes/auth.route.js'
 import analyticRoute from './routes/analytics.route.js'
 import {apiLimiter} from './middlewares/rateLimit.middleware.js'
+import { validateOtpConfig } from './utils/otp.util.js'
 
 
 const app=express()
@@ -69,7 +70,7 @@ app.get('/api/health',(req,res)=>{
 // app.listen(PORT,()=>{
 //     console.log(`Server is listening on ${PORT}`)
 // })
-
+validateOtpConfig()
 const startServer=async()=>{
     try {
         await connectDB()
