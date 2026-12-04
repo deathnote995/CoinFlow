@@ -1,152 +1,341 @@
+
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import AuthSplitLayout from "../auth/AuthSplitLayout";
-import { verifyEmail } from "../../services/authApi";
+import { verifyEmail, resendOtp } from "../../services/authApi";
 
-const RESEND_TIMEOUT_SECONDS = 30;
+const RESEND_TIMEOUT_SECONDS = 60;
 
 const EmailVerificationPage = () => {
+
   const navigate = useNavigate();
   const location = useLocation();
-  const email = location.state?.email || "your registered email";
-  const userId=location.state?.userId
-  const [loading,setLoading]=useState(false)
+
+  const email = location.state?.email;
+  const userId = location.state?.userId;
+
+  // Verification states
+
+  const [loading, setLoading] = useState(false);
   const [otp, setOtp] = useState("");
-  const [secondsLeft, setSecondsLeft] = useState(RESEND_TIMEOUT_SECONDS);
   const [statusMsg, setStatusMsg] = useState("");
 
+  // Resend OTP states
+
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
+
+  const [resendAvailableAt, setResendAvailableAt] = useState(0);
+  const [resendCountdown, setResendCountdown] = useState(0);
+
+
+  // Resend OTP countdown
+
   useEffect(() => {
-    if (secondsLeft <= 0) return;
-    const timer = setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
+
+    const updateCountdown = () => {
+
+      const remaining = Math.max(
+        0,
+        Math.ceil((resendAvailableAt - Date.now()) / 1000)
+      );
+
+      setResendCountdown(remaining);
+    };
+
+    updateCountdown();
+
+    if (resendAvailableAt <= Date.now()) return;
+
+    const timer = setInterval(updateCountdown, 1000);
+
     return () => clearInterval(timer);
-  }, [secondsLeft]);
+
+  }, [resendAvailableAt]);
+
+
+  // Verify OTP
 
   const handleSubmit = async (e) => {
-    // e.preventDefault();
-    // if (!otp.trim()) return;
-    // // Later: call verifyOtpApi({ email, otp })
-    // navigate("/login", { state: { verified: true } });
 
     e.preventDefault();
 
-  setStatusMsg("");
+    if (loading || resendLoading) return;
 
-  if (!userId) {
-    setStatusMsg("Registration details are missing.");
-    return;
-  }
+    setStatusMsg("");
+    setResendMessage("");
 
-  if (!/^\d{6}$/.test(otp)) {
-    setStatusMsg("Please enter a valid 6-digit OTP.");
-    return;
-  }
+    if (!userId) {
+      setStatusMsg("Registration details are missing.");
+      return;
+    }
 
-  setLoading(true);
+    if (!/^\d{6}$/.test(otp)) {
+      setStatusMsg("Please enter a valid 6-digit OTP.");
+      return;
+    }
 
-  try {
-    await verifyEmail({
-      userId,
-      otp,
-    });
+    setLoading(true);
 
-    navigate("/login", {
-      replace: true,
-      state: { verified: true },
-    });
-  } catch (err) {
-    setStatusMsg(err.message);
-  } finally {
-    setLoading(false);
-  }
+    try {
+
+      await verifyEmail({
+        userId,
+        otp,
+      });
+
+      navigate("/login", {
+        replace: true,
+        state: { verified: true },
+      });
+
+    } catch (err) {
+
+      setStatusMsg(err.message);
+
+    } finally {
+
+      setLoading(false);
+
+    }
   };
 
-  const handleResendOtp = () => {
-    if (secondsLeft > 0) return;
-    // Later: call resendOtpApi({ email })
-    setSecondsLeft(RESEND_TIMEOUT_SECONDS);
-    setStatusMsg("A fresh OTP has been sent to your email.");
+
+  // Resend OTP
+
+  const handleResendOtp = async () => {
+
+    if (
+      loading ||
+      resendLoading ||
+      resendAvailableAt > Date.now()
+    ) {
+      return;
+    }
+
+    if (!userId) {
+      setStatusMsg("Registration details are missing.");
+      return;
+    }
+
+    setResendLoading(true);
+    setStatusMsg("");
+    setResendMessage("");
+
+    try {
+
+      const response = await resendOtp({
+        userId,
+      });
+
+      // Clear the previously entered OTP
+
+      setOtp("");
+
+      // Display backend success message
+
+      setResendMessage(response.message);
+
+      // Start cooldown using backend response
+
+      setResendAvailableAt(
+        Date.now() +
+        (response.retryAfter ?? RESEND_TIMEOUT_SECONDS) * 1000
+      );
+
+    } catch (err) {
+
+      setStatusMsg(err.message);
+
+      // Handle backend cooldown or issuance limit
+
+      if (
+        err.status === 429 &&
+        Number.isFinite(err.data?.retryAfter) &&
+        err.data.retryAfter > 0
+      ) {
+
+        setResendAvailableAt(
+          Date.now() + err.data.retryAfter * 1000
+        );
+
+      }
+
+    } finally {
+
+      setResendLoading(false);
+
+    }
   };
 
-  const formattedTime = `00:${String(secondsLeft).padStart(2, "0")}`;
 
-  if(!userId||!email){
-    return (
-      <Navigate to="/register" replace/>
-    )
+  // Format countdown as MM:SS
+
+  const formattedTime =
+    `${String(Math.floor(resendCountdown / 60)).padStart(2, "0")}:` +
+    `${String(resendCountdown % 60).padStart(2, "0")}`;
+
+
+  // Disable resend during verification, resend or cooldown
+
+  const isResendDisabled =
+    loading ||
+    resendLoading ||
+    resendCountdown > 0;
+
+
+  // Prevent direct access without verification details
+
+  if (!userId || !email) {
+    return <Navigate to="/register" replace />;
   }
+
 
   return (
+
     <AuthSplitLayout>
+
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">Email Verification</h2>
-        <p style={{ color: "var(--text-muted)" }} className="mt-1 text-sm">
-          An OTP has been sent to <strong style={{ color: "var(--text-main)" }}>{email}</strong>
+
+        <h2 className="text-2xl font-bold tracking-tight">
+          Email Verification
+        </h2>
+
+        <p
+          style={{ color: "var(--text-muted)" }}
+          className="mt-1 text-sm"
+        >
+          An OTP has been sent to{" "}
+          <strong style={{ color: "var(--text-main)" }}>
+            {email}
+          </strong>
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+
+        <form
+          onSubmit={handleSubmit}
+          className="mt-6 space-y-4"
+        >
+
           <div>
-            <label htmlFor="verify-otp" className="mb-1.5 block text-sm font-medium">
+
+            <label
+              htmlFor="verify-otp"
+              className="mb-1.5 block text-sm font-medium"
+            >
               Enter 6-Digit OTP
             </label>
+
             <input
               id="verify-otp"
               type="text"
               inputMode="numeric"
+              autoComplete="one-time-code"
               maxLength={6}
               required
+              disabled={loading || resendLoading}
               value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) =>
+                setOtp(e.target.value.replace(/\D/g, ""))
+              }
               placeholder="123456"
               style={{
                 backgroundColor: "var(--bg-app)",
                 borderColor: "var(--border-color)",
                 color: "var(--text-main)",
               }}
-              className="w-full rounded-lg border px-3.5 py-2.5 text-sm tracking-widest outline-none focus:ring-2 focus:ring-orange-500"
+              className="w-full rounded-lg border px-3.5 py-2.5 text-sm tracking-widest outline-none focus:ring-2 focus:ring-orange-500 disabled:opacity-60"
             />
+
           </div>
 
+
+          {/* Error message */}
+
           {statusMsg && (
-            <p style={{ color: "var(--accent)" }} className="text-xs font-medium">
+            <p
+              role="alert"
+              className="text-xs font-medium text-red-500"
+            >
               {statusMsg}
             </p>
           )}
 
-          <button disabled={loading} type="submit" className="cf-btn-primary w-full cursor-pointer py-2.5 text-sm disabled:opacity-60">
-            {loading?"Verifying...":"Verify"}
+
+          {/* Resend success message */}
+
+          {resendMessage && (
+            <p
+              role="status"
+              className="text-xs font-medium text-green-500"
+            >
+              {resendMessage}
+            </p>
+          )}
+
+
+          <button
+            disabled={loading || resendLoading}
+            type="submit"
+            className="cf-btn-primary w-full cursor-pointer py-2.5 text-sm disabled:opacity-60"
+          >
+            {loading ? "Verifying..." : "Verify"}
           </button>
+
         </form>
+
+
+        {/* Resend OTP section */}
 
         <div
           style={{ color: "var(--text-muted)" }}
           className="mt-6 flex flex-col items-center gap-1.5 text-center text-sm"
         >
+
           <p>
+
             Didn&apos;t get the OTP?{" "}
+
             <button
               type="button"
               onClick={handleResendOtp}
-              disabled={secondsLeft > 0}
+              disabled={isResendDisabled}
               style={{
-                color: secondsLeft > 0 ? "var(--text-muted)" : "var(--accent)",
+                color: isResendDisabled
+                  ? "var(--text-muted)"
+                  : "var(--accent)",
               }}
               className={`font-semibold ${
-                secondsLeft > 0 ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:underline"
+                isResendDisabled
+                  ? "cursor-not-allowed opacity-60"
+                  : "cursor-pointer hover:underline"
               }`}
             >
-              Resend OTP
+
+              {resendLoading ? "Sending OTP..." : "Resend OTP"}
+
             </button>
+
           </p>
-          {secondsLeft > 0 && (
+
+
+          {resendCountdown > 0 && (
+
             <span className="text-xs font-medium">
-              Resend available in <strong>{formattedTime}</strong>
+
+              Resend available in{" "}
+              <strong>{formattedTime}</strong>
+
             </span>
+
           )}
+
         </div>
+
       </div>
+
     </AuthSplitLayout>
+
   );
 };
 

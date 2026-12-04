@@ -5,7 +5,8 @@ import logger from '../utils/logger.js';
 import generateToken from '../utils/generateToken.js';
 import { validatePassword } from '../utils/password.util.js';
 import { authCookieOptions,AUTH_COOKIE_MAX_AGE,AUTH_COOKIE_NAME } from '../utils/authCookie.js';
-import { createOtpChallenge, hashOtp, isValidOtpFormat, OTP_PURPOSE, OTP_MAX_ATTEMPTS } from '../utils/otp.util.js';
+import { createOtpChallenge, hashOtp, isValidOtpFormat, OTP_PURPOSE, OTP_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_MS, OTP_ISSUE_WINDOW_MS, OTP_MAX_ISSUES  } from '../utils/otp.util.js';
+
 
 // const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 //LOGIC for both registration and otp generation is updated 
@@ -108,6 +109,12 @@ export const registerUser = async (req, res) => {
 
         // Store only the hashed OTP challenge
         user.emailVerificationOtp = challenge;
+
+        user.emailVerificationOtpLimits={
+            windowStartedAt:challenge.issuedAt,
+            issuedCount:1,
+            lassIssuedAt:challenge.issuedAt
+        };
 
         // Save user and OTP challenge together
         // Password is hashed by the existing pre-save hook
@@ -243,6 +250,7 @@ export const verifyEmailOTP = async (req, res) => {
 
                 $unset: {
                     emailVerificationOtp: '',
+                    emailVerificationOtpLimits: '',
                     otpCode: '',
                     otpExpire: ''
                 }
@@ -306,6 +314,170 @@ export const verifyEmailOTP = async (req, res) => {
     }
 };
 
+export const resendEmailOTP = async (req, res) => {
+    try {
+        const { userId } = req.body || {};
+
+        // Validate MongoDB ObjectId
+
+        if (typeof userId !== 'string' || !/^[a-fA-F0-9]{24}$/.test(userId)) 
+            return res.status(400).json({success: false,message: 'Invalid verification request.'});
+
+        // Retrieve current verification information
+
+        const user = await User.findById(userId)
+            .select(
+                'email isEmailVerified emailVerificationOtpLimits +emailVerificationOtp'
+            );
+
+        if (!user || user.isEmailVerified) 
+            return res.status(400).json({success: false,message: 'Invalid verification request.'});
+
+        const now = Date.now();
+
+        const limits = user.emailVerificationOtpLimits;
+
+        // Support accounts registered before this change
+
+        const lastIssuedAt =limits?.lastIssuedAt?.getTime() ?? user.emailVerificationOtp?.issuedAt?.getTime() ?? 0;
+
+        // Check resend cooldown
+
+        const cooldownRemaining =OTP_RESEND_COOLDOWN_MS -(now - lastIssuedAt);
+
+        if (cooldownRemaining > 0) {
+            const retryAfter = Math.ceil(cooldownRemaining / 1000);
+            res.set('Retry-After', String(retryAfter));
+            return res.status(429).json({success: false,code: 'OTP_COOLDOWN',message: `Please wait ${retryAfter} seconds before requesting another OTP.`,retryAfter});
+        }
+
+        // Determine current issuance window
+
+        let windowStartedAt =
+            limits?.windowStartedAt?.getTime() ??
+            lastIssuedAt;
+
+        let issuedCount =
+            limits?.windowStartedAt
+                ? (limits.issuedCount ?? 0)
+                : (lastIssuedAt ? 1 : 0);
+
+        // Reset counter when the previous window expires
+
+        if (!windowStartedAt ||now - windowStartedAt >= OTP_ISSUE_WINDOW_MS) {
+            windowStartedAt = now;
+            issuedCount = 0;
+        }
+
+        // Check account-level issuance limit
+
+        if (issuedCount >= OTP_MAX_ISSUES) {
+            const retryAfter = Math.ceil((windowStartedAt + OTP_ISSUE_WINDOW_MS - now) / 1000);
+            res.set('Retry-After', String(retryAfter));
+            return res.status(429).json({success: false,code: 'OTP_ISSUE_LIMIT',message: 'Maximum OTP requests exceeded. Please try again later.',retryAfter});
+        }
+
+        // Generate a new secure OTP challenge
+
+        const { otp, challenge } = createOtpChallenge({
+            userId: user._id,
+            purpose: OTP_PURPOSE.EMAIL_VERIFICATION
+        });
+
+        // Ensure the challenge has not changed since reading it
+
+        const challengeFilter =
+            user.emailVerificationOtp?.challengeId
+                ? {
+                    'emailVerificationOtp.challengeId':
+                        user.emailVerificationOtp.challengeId
+                }
+                : {
+                    'emailVerificationOtp.challengeId': {
+                        $exists: false
+                    }
+                };
+
+        // Atomically replace the OTP and update limits
+
+        const updatedUser = await User.findOneAndUpdate(
+
+            {
+                _id: user._id,
+
+                isEmailVerified: false,
+
+                ...challengeFilter,
+
+                $or: [
+                    {
+                        'emailVerificationOtpLimits.lastIssuedAt': {
+                            $exists: false
+                        }
+                    },
+                    {
+                        'emailVerificationOtpLimits.lastIssuedAt': {
+                            $lte: new Date(
+                                now - OTP_RESEND_COOLDOWN_MS
+                            )
+                        }
+                    }
+                ]
+            },
+
+            {
+                $set: {
+
+                    emailVerificationOtp: challenge,
+
+                    emailVerificationOtpLimits: {
+
+                        windowStartedAt:
+                            new Date(windowStartedAt),
+
+                        issuedCount: issuedCount + 1,
+
+                        lastIssuedAt: challenge.issuedAt
+
+                    }
+                }
+            },
+
+            {
+                new: true
+            }
+
+        ).select('_id email');
+
+        // Another request may have already issued an OTP
+
+        if (!updatedUser)
+            return res.status(409).json({success: false,message: 'Verification state has changed. Please try again.'    });
+
+        // Send OTP only to the registered email address
+
+        await sendEmailAlert(
+
+            updatedUser.email,
+
+            'Verify Your CoinFlow Account',
+
+            `<h3>CoinFlow Email Verification</h3>
+             <p>Your new verification OTP is:
+             <b>${otp}</b></p>
+             <p>This code is valid for 10 minutes.</p>
+             <p>Any previously issued verification code
+             is no longer valid.</p>`
+
+        );
+
+        logger.info(`Verification OTP resent for user: ${updatedUser._id}`);
+        return res.status(200).json({success: true,message: 'A new verification OTP has been sent to your email.',retryAfter: OTP_RESEND_COOLDOWN_MS / 1000});
+    } catch (error) {
+        logger.error(`Resend OTP error: ${error.name}`);
+        return res.status(500).json({success: false,message: 'Unable to resend verification OTP. Please try again later.'});
+    }
+};
 
 // 3. Request Password Reset OTP (Forgot Password)
 export const forgotPassword = async (req, res) => {

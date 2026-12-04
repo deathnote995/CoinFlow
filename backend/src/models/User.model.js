@@ -74,6 +74,24 @@ const userSchema = new mongoose.Schema({
         default: undefined
     },
 
+    emailVerificationOtpLimits: {
+
+        windowStartedAt: {
+            type: Date
+        },
+
+        issuedCount: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
+        lastIssuedAt: {
+            type: Date
+        }
+
+    },
+
     passwordResetOtp: {
         type: otpChallengeSchema,
         select: false,

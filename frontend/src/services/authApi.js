@@ -14,6 +14,13 @@ export function verifyEmail(payload) {
     })
 }
 
+export function resendOtp(payload){
+  return apiRequest('/auth/resend-otp',{
+    method:'POST',
+    payload
+  })
+}
+
 export function loginUser(payload) {
     return apiRequest('/auth/login', {
         method: 'POST',
