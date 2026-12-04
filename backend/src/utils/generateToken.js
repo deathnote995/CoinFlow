@@ -1,26 +1,19 @@
-// import jwt from 'jsonwebtoken'
+import jwt from 'jsonwebtoken';
 
-// const generateToken=(userId)=>{
-//     return jwt.sign(
-//         {id:userId},
-//         process.env.JWT_SECRET,
-//         {expiresIn:process.env.JWT_EXPIRES_IN||'7d'}
-//     )
-// }
+const generateToken = (userId, sessionVersion = 0) => {
 
-// export default generateToken
-
-import jwt from 'jsonwebtoken'
-
-const generateToken = (userId) => {
     return jwt.sign(
-        { id: userId.toString() },
+        {
+            id: userId.toString(),
+            sessionVersion
+        },
         process.env.JWT_SECRET,
         {
             algorithm: 'HS256',
-            expiresIn: process.env.JWT_EXPIRES_IN||'1h'
+            expiresIn: process.env.JWT_EXPIRES_IN || '1h'
         }
-    )
-}
+    );
 
-export default generateToken
+};
+
+export default generateToken;

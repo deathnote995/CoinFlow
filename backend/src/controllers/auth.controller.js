@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import User from '../models/User.model.js';
+import User, {BCRYPT_SALT_ROUNDS} from '../models/User.model.js';
 import { sendEmailAlert } from '../utils/email.service.js';
 import logger from '../utils/logger.js';
 import generateToken from '../utils/generateToken.js';
@@ -113,7 +113,7 @@ export const registerUser = async (req, res) => {
         user.emailVerificationOtpLimits={
             windowStartedAt:challenge.issuedAt,
             issuedCount:1,
-            lassIssuedAt:challenge.issuedAt
+            lastIssuedAt:challenge.issuedAt
         };
 
         // Save user and OTP challenge together
@@ -251,8 +251,8 @@ export const verifyEmailOTP = async (req, res) => {
                 $unset: {
                     emailVerificationOtp: '',
                     emailVerificationOtpLimits: '',
-                    otpCode: '',
-                    otpExpire: ''
+                    // otpCode: '',
+                    // otpExpire: ''
                 }
             },
             {
@@ -480,61 +480,379 @@ export const resendEmailOTP = async (req, res) => {
 };
 
 // 3. Request Password Reset OTP (Forgot Password)
+// export const forgotPassword = async (req, res) => {
+//     try {
+//         const { email } = req.body;
+//         if (!email) {
+//             return res.status(400).json({ success: false, message: 'Please provide your registered email address.' });
+//         }
+
+//         const user = await User.findOne({ email });
+//         if (!user) {
+//             return res.status(404).json({ success: false, message: 'No account associated with this email.' });
+//         }
+
+//         const otp = generateOTP();
+//         user.otpCode = otp;
+//         user.otpExpire = Date.now() + 10 * 60 * 1000;
+//         await user.save();
+
+//         await sendEmailAlert(
+//             email,
+//             'CoinFlow Password Reset Request',
+//             `<p>You requested a password reset for your CoinFlow account.</p><p>Your reset OTP is: <b>${otp}</b></p><p>Valid for 10 minutes.</p>`
+//         );
+
+//         return res.status(200).json({ success: true, message: 'Password reset OTP sent to your email.' });
+//     } catch (error) {
+//         logger.error(`Forgot password error: ${error.message}`);
+//         return res.status(500).json({ success: false, message: 'Server error processing request' });
+//     }
+// };
+
+
 export const forgotPassword = async (req, res) => {
+
+    // Same public response regardless of account existence
+
+    const genericResponse = {
+        success: true,
+        message: 'If an eligible account exists with this email, a password reset OTP will be sent.'
+    };
+
     try {
-        const { email } = req.body;
-        if (!email) {
-            return res.status(400).json({ success: false, message: 'Please provide your registered email address.' });
-        }
+        const { email } = req.body || {};
 
-        const user = await User.findOne({ email });
-        if (!user) {
-            return res.status(404).json({ success: false, message: 'No account associated with this email.' });
-        }
+        // Validate email format
+        if (typeof email !== 'string' || !email.trim() || email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) 
+            return res.status(400).json({success: false,message: 'Please provide a valid email address.'});
 
-        const otp = generateOTP();
-        user.otpCode = otp;
-        user.otpExpire = Date.now() + 10 * 60 * 1000;
-        await user.save();
+        const normalizedEmail = email.trim().toLowerCase();
 
-        await sendEmailAlert(
-            email,
-            'CoinFlow Password Reset Request',
-            `<p>You requested a password reset for your CoinFlow account.</p><p>Your reset OTP is: <b>${otp}</b></p><p>Valid for 10 minutes.</p>`
+        // Retrieve password recovery information
+        const user = await User.findOne({email: normalizedEmail,isEmailVerified: true}).select(
+            'email isEmailVerified passwordResetOtpLimits +passwordResetOtp'
         );
 
-        return res.status(200).json({ success: true, message: 'Password reset OTP sent to your email.' });
+
+        // Do not disclose whether the account exists
+
+        if (!user) 
+            return res.status(200).json(genericResponse);
+
+        const now = Date.now();
+        const limits = user.passwordResetOtpLimits;
+
+        // Check persistent cooldown
+        const lastIssuedAt = limits?.lastIssuedAt?.getTime() ?? user.passwordResetOtp?.issuedAt?.getTime() ?? 0;
+
+        const cooldownRemaining = OTP_RESEND_COOLDOWN_MS - (now - lastIssuedAt);
+
+
+        if (cooldownRemaining > 0) 
+            return res.status(200).json(genericResponse);
+
+        // Determine current issuance window
+        let windowStartedAt = limits?.windowStartedAt?.getTime() ?? lastIssuedAt;
+
+        let issuedCount =limits?.windowStartedAt ? (limits.issuedCount ?? 0) : (lastIssuedAt ? 1 : 0);
+
+        // Reset expired issuance window
+        if (!windowStartedAt || now - windowStartedAt >= OTP_ISSUE_WINDOW_MS) {
+            windowStartedAt = now;
+            issuedCount = 0;
+        }
+
+        // Enforce account-level issuance limit
+        if (issuedCount >= OTP_MAX_ISSUES) 
+            return res.status(200).json(genericResponse);
+
+        // Generate secure password reset OTP
+        const { otp, challenge } = createOtpChallenge({userId: user._id,purpose: OTP_PURPOSE.PASSWORD_RESET});
+
+        // Ensure the existing challenge has not changed
+        const challengeFilter =
+            user.passwordResetOtp?.challengeId
+                ? {
+                    'passwordResetOtp.challengeId':
+                        user.passwordResetOtp.challengeId
+                }
+                : {
+                    'passwordResetOtp.challengeId': {
+                        $exists: false
+                    }
+                };
+
+
+        // Atomically replace challenge and issuance limits
+
+        const updatedUser = await User.findOneAndUpdate(
+
+            {
+                _id: user._id,
+
+                isEmailVerified: true,
+
+                ...challengeFilter,
+
+                $or: [
+                    {
+                        'passwordResetOtpLimits.lastIssuedAt': {
+                            $exists: false
+                        }
+                    },
+                    {
+                        'passwordResetOtpLimits.lastIssuedAt': {
+                            $lte: new Date(
+                                now - OTP_RESEND_COOLDOWN_MS
+                            )
+                        }
+                    }
+                ]
+            },
+
+            {
+                $set: {
+
+                    passwordResetOtp: challenge,
+
+                    passwordResetOtpLimits: {
+
+                        windowStartedAt:
+                            new Date(windowStartedAt),
+
+                        issuedCount: issuedCount + 1,
+
+                        lastIssuedAt: challenge.issuedAt
+
+                    }
+                }
+            },
+
+            {
+                new: true
+            }
+
+        ).select('_id email');
+
+
+        // Another request may have already issued an OTP
+
+        if (!updatedUser) 
+            return res.status(200).json(genericResponse);
+
+        // Send OTP only to the registered email
+
+        await sendEmailAlert(
+            updatedUser.email,
+
+            'CoinFlow Password Reset Request',
+
+            `<h3>CoinFlow Password Recovery</h3>
+
+             <p>You requested a password reset for
+             your CoinFlow account.</p>
+
+             <p>Your password reset OTP is:
+             <b>${otp}</b></p>
+
+             <p>This code is valid for 10 minutes.</p>
+
+             <p>If you did not request a password reset,
+             you can ignore this email.</p>`
+
+        );
+        logger.info(`Password reset OTP issued for user: ${updatedUser._id}`);
+        return res.status(200).json(genericResponse);
     } catch (error) {
-        logger.error(`Forgot password error: ${error.message}`);
-        return res.status(500).json({ success: false, message: 'Server error processing request' });
+logger.error(`Forgot password error: ${error.name}`);
+        return res.status(200).json(genericResponse);
     }
 };
 
+
 // 4. Reset Password with OTP
+// export const resetPassword = async (req, res) => {
+//     try {
+//         const { email, otp, newPassword } = req.body;
+
+//         if (!email || !otp || !newPassword) {
+//             return res.status(400).json({ success: false, message: 'Please provide email, otp, and newPassword.' });
+//         }
+
+//         const user = await User.findOne({ email });
+//         if (!user || user.otpCode !== otp || user.otpExpire < Date.now()) {
+//             return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+//         }
+
+//         user.password = newPassword; // Automatically hashed by pre-save hook!
+//         user.otpCode = undefined;
+//         user.otpExpire = undefined;
+//         await user.save();
+
+//         logger.info(`Password successfully reset for user: ${email}`);
+//         return res.status(200).json({ success: true, message: 'Password reset successfully. Please log in.' });
+//     } catch (error) {
+//         logger.error(`Reset password error: ${error.message}`);
+//         return res.status(500).json({ success: false, message: 'Server error resetting password' });
+//     }
+// };
+
+
 export const resetPassword = async (req, res) => {
     try {
-        const { email, otp, newPassword } = req.body;
+        const { email, otp, newPassword } = req.body || {};
 
-        if (!email || !otp || !newPassword) {
-            return res.status(400).json({ success: false, message: 'Please provide email, otp, and newPassword.' });
+        // Validate required fields
+        if (typeof email !== 'string' || !email.trim() || email.trim().length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !isValidOtpFormat(otp) || typeof newPassword !== 'string' || !newPassword) 
+            return res.status(400).json({success: false,message: 'Please provide a valid email, OTP and new password.'});
+
+        // Validate new password strength
+        const passwordErr = validatePassword(newPassword);
+
+        if (passwordErr) 
+            return res.status(400).json({success: false,message: passwordErr});
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Retrieve password reset challenge
+        const user = await User.findOne({
+            email: normalizedEmail,
+            isEmailVerified: true
+        }).select(
+            'isEmailVerified +passwordResetOtp'
+        );
+
+        const invalidOtpResponse = {success: false,message: 'Invalid or expired OTP. Please request a new OTP.'};
+
+        if (!user) 
+            return res.status(400).json(invalidOtpResponse);
+
+        const challenge = user.passwordResetOtp;
+
+        // Validate OTP expiry
+        if (
+            !challenge ||
+            challenge.expiresAt.getTime() <= Date.now()
+        ) {
+            return res.status(400).json(invalidOtpResponse);
         }
 
-        const user = await User.findOne({ email });
-        if (!user || user.otpCode !== otp || user.otpExpire < Date.now()) {
-            return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+        // Check persistent attempt counter
+        if (challenge.attempts >= OTP_MAX_ATTEMPTS) 
+            return res.status(400).json(invalidOtpResponse);
+
+        // Hash the submitted OTP
+        const submittedHash = hashOtp({
+
+            otp,
+
+            userId: user._id,
+
+            purpose: OTP_PURPOSE.PASSWORD_RESET,
+
+            challengeId: challenge.challengeId
+
+        });
+
+
+        // Conditions shared by atomic database updates
+        const activeChallengeFilter = {
+            _id: user._id,
+
+            isEmailVerified: true,
+
+            'passwordResetOtp.challengeId':
+                challenge.challengeId,
+
+            'passwordResetOtp.expiresAt': {
+                $gt: new Date()
+            },
+
+            'passwordResetOtp.attempts': {
+                $lt: OTP_MAX_ATTEMPTS
+            }
+        };
+
+
+        // Handle incorrect OTP
+
+        if (submittedHash !== challenge.hash) {
+            await User.findOneAndUpdate(
+                {
+                    ...activeChallengeFilter,
+                    'passwordResetOtp.hash': {
+                        $ne: submittedHash
+                    }
+                },
+                {
+                    $inc: {
+                        'passwordResetOtp.attempts': 1
+                    }
+                }
+            );
+
+            return res.status(400).json(invalidOtpResponse);
         }
 
-        user.password = newPassword; // Automatically hashed by pre-save hook!
-        user.otpCode = undefined;
-        user.otpExpire = undefined;
-        await user.save();
+        // Explicitly hash the new password
+        // findOneAndUpdate does NOT execute pre-save middleware
+        const hashedPassword = await bcrypt.hash(newPassword,BCRYPT_SALT_ROUNDS);
 
-        logger.info(`Password successfully reset for user: ${email}`);
-        return res.status(200).json({ success: true, message: 'Password reset successfully. Please log in.' });
+        // Atomically update password and consume OTP
+        const updatedUser = await User.findOneAndUpdate(
+
+            {
+                ...activeChallengeFilter,
+
+                'passwordResetOtp.hash': submittedHash,
+
+                // Recheck expiry after bcrypt hashing
+
+                'passwordResetOtp.expiresAt': {
+                    $gt: new Date()
+                }
+            },
+
+            {
+                $set: {
+                    password: hashedPassword
+                },
+
+                $unset: {
+                    passwordResetOtp: ''
+                },
+
+                $inc: {
+                    sessionVersion: 1
+                }
+            },
+
+            {
+                new: true,
+                runValidators: true
+            }
+
+        ).select('_id');
+
+        // OTP expired, replaced, locked or already consumed
+
+        if (!updatedUser) 
+            return res.status(400).json(invalidOtpResponse);
+
+
+        // Clear the current browser's authentication cookie
+
+        res.clearCookie(AUTH_COOKIE_NAME,authCookieOptions);
+
+        res.set('Cache-Control', 'no-store');
+
+        logger.info(`Password successfully reset for user: ${updatedUser._id}`);
+        return res.status(200).json({success: true,message: 'Password reset successfully. Please log in.'});
     } catch (error) {
-        logger.error(`Reset password error: ${error.message}`);
-        return res.status(500).json({ success: false, message: 'Server error resetting password' });
-    }
+        logger.error(`Reset password error: ${error.name}`);
+        return res.status(500).json({success: false,message: 'Unable to reset password. Please try again later.'});
+  }
 };
 
 //User login controller
@@ -542,8 +860,8 @@ export const userLogin=async(req,res)=>{
     try{
         const {email,password}=req.body
 
-        if(!email.trim()||!password||typeof email!=='string'||typeof password!=='string')
-            return res.status(404).json({success:false,message:'Both feilds are required'})
+        if(typeof email!=='string'||typeof password!=='string'||!email.trim()||!password)
+            return res.status(400).json({success:false,message:'Both feilds are required'})
         
         const user=await User.findOne({email:email.trim().toLowerCase()}).select('+password')
         if(!user)
@@ -556,9 +874,9 @@ export const userLogin=async(req,res)=>{
         // if(!user.isEmailVerified)
         //     return res.status(403).json({message:'Email not verified,please verify your email using the OTP sent to your mail',userId:user._id})
         if(!user.isEmailVerified)
-            return res.status(403).json({sucess:false,message:"Please verify your email",code:'EMAIL_NOT_VERIFIED',userId:user._id,email:user.email})
+            return res.status(403).json({success:false,message:"Please verify your email",code:'EMAIL_NOT_VERIFIED',userId:user._id,email:user.email})
 
-        const token=generateToken(user._id)
+        const token=generateToken(user._id, user.sessionVersion ?? 0)
 
         res.cookie(AUTH_COOKIE_NAME,token,{...authCookieOptions,maxAge:AUTH_COOKIE_MAX_AGE})
 

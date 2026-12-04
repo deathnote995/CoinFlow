@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken'
 import logger from '../utils/logger.js'
 import User from '../models/User.model.js'
-import { AUTH_COOKIE_NAME } from '../utils/authCookie.js'
+import { AUTH_COOKIE_NAME, authCookieOptions } from '../utils/authCookie.js'
 
 /*export const protect = async (req, res, next) => {
     let token;
@@ -39,7 +39,7 @@ export const protect = async (req, res, next) => {
     const token = req.cookies?.[AUTH_COOKIE_NAME]
 
     if (!token)
-        return res.status(401).json({success: false,message: 'Please log in to continue'})
+        return res.status(401).json({ success: false, message: 'Please log in to continue' })
 
     let decoded
 
@@ -52,15 +52,21 @@ export const protect = async (req, res, next) => {
         )
 
     } catch (error) {
-        return res.status(401).json({success: false,message: 'Session invalid or expired. Please log in again'})
+        return res.status(401).json({ success: false, message: 'Session invalid or expired. Please log in again' })
     }
 
     // Verify that the associated user still exists
     try {
         const user = await User.findById(decoded.id).select('-password -otpCode -otpExpire')
 
-        if (!user || !user.isEmailVerified) 
-            return res.status(401).json({success: false,message: 'Invalid user session'})
+        if (!user || !user.isEmailVerified)
+            return res.status(401).json({ success: false, message: 'Invalid user session' })
+
+        if (!Number.isInteger(decoded.sessionVersion) || decoded.sessionVersion !== (user.sessionVersion ?? 0)) 
+        {
+            res.clearCookie(AUTH_COOKIE_NAME,authCookieOptions);
+            return res.status(401).json({success: false,message: 'Your session is no longer valid. Please log in again.'});
+        }
 
         req.user = user
 
@@ -71,7 +77,7 @@ export const protect = async (req, res, next) => {
     } catch (error) {
         logger.error(`Authentication lookup failed: ${error.name}`)
 
-        return res.status(500).json({success: false,message: 'Unable to validate session'})
+        return res.status(500).json({ success: false, message: 'Unable to validate session' })
     }
 }
 

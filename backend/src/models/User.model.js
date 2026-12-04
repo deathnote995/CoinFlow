@@ -1,6 +1,8 @@
 import mongoose from "mongoose"
 import bcrypt from "bcryptjs"
 
+export const BCRYPT_SALT_ROUNDS = 10;
+
 const otpChallengeSchema = new mongoose.Schema({
 
     challengeId: {
@@ -98,6 +100,30 @@ const userSchema = new mongoose.Schema({
         default: undefined
     },
 
+    passwordResetOtpLimits: {
+
+        windowStartedAt: {
+            type: Date
+        },
+
+        issuedCount: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
+        lastIssuedAt: {
+            type: Date
+        }
+
+    },
+
+    sessionVersion: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
     balanceAlertThreshold: {
         type: Number,
         default: 500
@@ -113,8 +139,8 @@ userSchema.pre('save', async function () {
     if (!this.isModified('password'))
         return
     try {
-        const salt = await bcrypt.genSalt(10)
-        this.password = await bcrypt.hash(this.password, salt)
+        // const salt = await bcrypt.genSalt(10)
+        this.password = await bcrypt.hash(this.password, BCRYPT_SALT_ROUNDS)
     } catch (error) {
         throw error
     }
