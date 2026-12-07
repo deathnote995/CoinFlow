@@ -65,7 +65,7 @@ import { createOtpChallenge, hashOtp, isValidOtpFormat, OTP_PURPOSE, OTP_MAX_ATT
 
 export const registerUser = async (req, res) => {
     try {
-        const {name,email,phone,password,balanceAlertThreshold} = req.body || {};
+        const {name,email,phone,password} = req.body || {};
 
         // Validate required fields
         if (typeof name !== 'string' ||!name.trim() ||typeof email !== 'string' ||!email.trim() ||typeof password !== 'string' ||!password) 
@@ -97,7 +97,7 @@ export const registerUser = async (req, res) => {
             email: normalizedEmail,
             phone: phone || '',
             password,
-            balanceAlertThreshold: balanceAlertThreshold ?? 500,
+            balanceAlertThreshold: 500,
             isEmailVerified: false
         });
 
@@ -889,7 +889,11 @@ export const userLogin=async(req,res)=>{
                 id:user._id,
                 name:user.name,
                 email:user.email,
-                phone:user.phone||''
+                phone:user.phone||'',
+                isEmailVerified:user.isEmailVerified,
+                balanceAlertThreshold:user.balanceAlertThreshold??500,
+                themePreference:user.themePreference,
+                createdAt:user.createdAt
             }})
             
         } catch(error){            

@@ -62,6 +62,16 @@ export function updateTheme(payload) {
     })
 }
 
+export const updateUserProfile = (payload) => {
+
+    return apiRequest('/users/profile', {
+        method: 'PUT',
+        payload,
+        protectedRequest: true
+    });
+
+};
+
 // const API_BASE_URL=import.meta.env.VITE_BACKEND_API||'http://localhost:3000/api'
 
 // const request=async(endpoint,method,payload)=>{

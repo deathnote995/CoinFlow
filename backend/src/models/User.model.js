@@ -126,7 +126,8 @@ const userSchema = new mongoose.Schema({
 
     balanceAlertThreshold: {
         type: Number,
-        default: 500
+        default: 500,
+        min:[0,'Balance alert threshold cannot be negative']
     },
     themePreference: {
         type: String,
