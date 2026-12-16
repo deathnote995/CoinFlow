@@ -1,10 +1,13 @@
 import { create } from "zustand";
 import {
-  createTransaction,
+  fetchWalletSummary,
   createWallet,
-  fetchTransactions,
-  fetchWallets,
-} from "../services/api.js";
+  archiveWallet,
+  updateWallet,
+} from "../services/walletApi.js";
+
+let financialSessionVersion = 0
+let financialRequestId = 0
 
 const MAX_FAMILY_MEMBERS = 5;
 
@@ -56,6 +59,9 @@ export const useDashboardStore = create((set, get) => ({
   transactions: [],
   loading: false,
   error: null,
+  financialSummary: null,
+  walletsLoaded: false,
+  walletMutationLoading: false,
   maximizedChartId: null,
 
   dateRange: {
@@ -64,33 +70,39 @@ export const useDashboardStore = create((set, get) => ({
     endDate: "",
   },
 
-resetDashboard: () => {
+  resetDashboard: () => {
+    financialSessionVersion += 1
+    financialRequestId += 1
     set({
-        currentUser: {
-            id: null,
-            name: '',
-            email: '',
-            phNumber: ''
-        },
+      financialLSummary: null,
+      walletsLoaded: false,
+      walletMutationLoading: false,
 
-        accountPlan: 'individual',
-        dashboardView: 'personal',
+      currentUser: {
+        id: null,
+        name: '',
+        email: '',
+        phNumber: ''
+      },
 
-        familyMembers: [],
-        wallets: [],
-        transactions: [],
+      accountPlan: 'individual',
+      dashboardView: 'personal',
 
-        loading: false,
-        error: null,
-        maximizedChartId: null,
+      familyMembers: [],
+      wallets: [],
+      transactions: [],
 
-        dateRange: {
-            preset: 'all',
-            startDate: '',
-            endDate: ''
-        }
+      loading: false,
+      error: null,
+      maximizedChartId: null,
+
+      dateRange: {
+        preset: 'all',
+        startDate: '',
+        endDate: ''
+      }
     })
-},
+  },
 
   setCurrentUser: (user) =>
     set({
@@ -196,60 +208,153 @@ resetDashboard: () => {
     return { ok: true, downgraded: false };
   },
 
+  // fetchDashboardData: async () => {
+  //   set({ loading: true, error: null });
+  //   try {
+  //     const [wallets, transactions] = await Promise.all([fetchWallets(), fetchTransactions()]);
+  //     set({ wallets, transactions, loading: false });
+  //   } catch (err) {
+  //     set({
+  //       wallets: [],
+  //       transactions: [],
+  //       loading: false,
+  //       error: err.message || "Unable to connect to API server",
+  //     });
+  //   }
+  // },
+
   fetchDashboardData: async () => {
+    const sessionVersion = financialSessionVersion;
+    const requestId = ++financialRequestId;
+
     set({ loading: true, error: null });
+
     try {
-      const [wallets, transactions] = await Promise.all([fetchWallets(), fetchTransactions()]);
-      set({ wallets, transactions, loading: false });
-    } catch (err) {
+      const response = await fetchWalletSummary();
+
+      if (sessionVersion !== financialSessionVersion || requestId !== financialRequestId)
+        return false;
+      if (!response?.success || !Array.isArray(response.data?.allAssets))
+        throw new Error("Invalid financial summary response.");
+
       set({
-        wallets: [],
-        transactions: [],
+        wallets: response.data.allAssets,
+        financialSummary: response.data,
+        walletsLoaded: true,
         loading: false,
-        error: err.message || "Unable to connect to API server",
+        error: null
       });
+
+      return true;
+    } catch (error) {
+      if (sessionVersion !== financialSessionVersion || requestId !== financialRequestId)
+        return false;
+
+      set({ loading: false, error: error.message || "Unable to retrieve financial data." });
+
+      return false;
     }
   },
 
-  addTransaction: async (entry) => {
-    const { accountPlan, currentUser, familyMembers } = get();
-    const isFamily = accountPlan === "family";
-    const author =
-      isFamily && entry.memberId
-        ? familyMembers.find((m) => m.id === entry.memberId) || currentUser
-        : currentUser;
+  // addTransaction: async (entry) => {
+  //   const { accountPlan, currentUser, familyMembers } = get();
+  //   const isFamily = accountPlan === "family";
+  //   const author =
+  //     isFamily && entry.memberId
+  //       ? familyMembers.find((m) => m.id === entry.memberId) || currentUser
+  //       : currentUser;
 
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, "0");
-    const defaultTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  //   const now = new Date();
+  //   const pad = (n) => String(n).padStart(2, "0");
+  //   const defaultTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 
-    const payload = {
-      ...entry,
-      time: entry.time || defaultTime,
-      memberId: author?.id || null,
-      member: author?.name || "Self",
-      visibility: isFamily ? entry.visibility || "shared" : "private",
-    };
+  //   const payload = {
+  //     ...entry,
+  //     time: entry.time || defaultTime,
+  //     memberId: author?.id || null,
+  //     member: author?.name || "Self",
+  //     visibility: isFamily ? entry.visibility || "shared" : "private",
+  //   };
 
-    const saved = await createTransaction(payload);
-    set((state) => ({
-      transactions: [saved, ...state.transactions],
-      wallets: state.wallets.map((w) => {
-        if (w.name !== saved.wallet) return w;
-        const delta = saved.type === "income" ? Number(saved.amount) : -Number(saved.amount);
-        return { ...w, balance: Math.max(0, Number(w.balance) + delta) };
-      }),
-    }));
+  //   const saved = await createTransaction(payload);
+  //   set((state) => ({
+  //     transactions: [saved, ...state.transactions],
+  //     wallets: state.wallets.map((w) => {
+  //       if (w.name !== saved.wallet) return w;
+  //       const delta = saved.type === "income" ? Number(saved.amount) : -Number(saved.amount);
+  //       return { ...w, balance: Math.max(0, Number(w.balance) + delta) };
+  //     }),
+  //   }));
+  // },
+
+  addTransaction: async () => {
+
+    throw new Error(
+        "Transaction processing will be available after the ingestion engine is integrated."
+    );
   },
 
-  addWallet: async ({ name, type, balance, lowThreshold }) => {
-    const payload = {
-      name: name.trim(),
-      type,
-      balance: Number(balance) || 0,
-      lowThreshold: Number(lowThreshold) || 1000,
-    };
-    const saved = await createWallet(payload);
-    set((state) => ({ wallets: [...state.wallets, saved] }));
+  // addWallet: async ({ name, type, balance, lowThreshold }) => {
+  //   const payload = {
+  //     name: name.trim(),
+  //     type,
+  //     balance: Number(balance) || 0,
+  //     lowThreshold: Number(lowThreshold) || 1000,
+  //   };
+  //   const saved = await createWallet(payload);
+  //   set((state) => ({ wallets: [...state.wallets, saved] }));
+  // },
+
+  addWallet: (payload) => {
+
+    return get().runWalletMutation(
+      () => createWallet(payload)
+    );
+  },
+
+  editWallet: (walletId, payload) => {
+
+    return get().runWalletMutation(
+      () => updateWallet(walletId, payload)
+    );
+  },
+
+  archiveWalletById: (walletId) => {
+
+    return get().runWalletMutation(
+      () => archiveWallet(walletId)
+    );
+  },
+
+  runWalletMutation: async (operation) => {
+    if (get().walletMutationLoading)
+      throw new Error("Another wallet operation is in progress.");
+
+    const sessionVersion = financialSessionVersion;
+    set({ walletMutationLoading: true, error: null });
+
+    try {
+      const response = await operation();
+
+      if (sessionVersion !== financialSessionVersion)
+        return null;
+      if (!response?.success)
+        throw new Error(response?.message || "Wallet operation failed.");
+
+      await get().fetchDashboardData();
+
+      if (sessionVersion !== financialSessionVersion)
+        return null;
+
+      return response.data;
+    } catch (error) {
+      if (sessionVersion === financialSessionVersion)
+        set({ error: error.message });
+
+      throw error;
+    } finally {
+      if (sessionVersion === financialSessionVersion)
+        set({ walletMutationLoading: false });
+    }
   },
 }));

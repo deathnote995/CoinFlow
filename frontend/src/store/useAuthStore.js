@@ -7,7 +7,8 @@ import {
 } from '../services/authApi.js'
 
 import {
-    setUnauthorizedHandler
+    setUnauthorizedHandler,
+    invalidateApiSession
 } from '../services/apiClient.js'
 
 import {
@@ -40,6 +41,8 @@ export const useAuthStore = create((set, get) => ({
 
     clearSession: () => {
         sessionVersion += 1
+        
+        invalidateApiSession()
 
         useDashboardStore.getState().resetDashboard()
 
@@ -54,6 +57,8 @@ export const useAuthStore = create((set, get) => ({
         const response = await loginUser(credentials)
 
         sessionVersion += 1
+
+        invalidateApiSession()
 
         useDashboardStore.getState().resetDashboard()
 

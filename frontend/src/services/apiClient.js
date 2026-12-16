@@ -3,6 +3,11 @@ const API_BASE_URL =
     'http://localhost:3000/api'
 
 let unauthorizedHandler = null
+let requestSessionVersion = 0;
+
+export function invalidateApiSession() {
+    requestSessionVersion += 1;
+}
 
 export function setUnauthorizedHandler(handler) {
     unauthorizedHandler = handler
@@ -17,6 +22,7 @@ export async function apiRequest(
         signal
     } = {}
 ) {
+    const sessionVersion = requestSessionVersion;
     const response = await fetch(
         `${API_BASE_URL}${endpoint}`,
         {
@@ -44,7 +50,8 @@ export async function apiRequest(
     if (!response.ok) {
         if (
             response.status === 401 &&
-            protectedRequest
+            protectedRequest &&
+            sessionVersion === requestSessionVersion
         ) {
             unauthorizedHandler?.()
         }
