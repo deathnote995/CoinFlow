@@ -14,3 +14,4 @@ router.post('/bulk',bulkCreateTransactions)
 router.get('/',getFilteredWalletTransactions)
 
 export default router
+

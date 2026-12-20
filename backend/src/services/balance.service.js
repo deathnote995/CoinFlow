@@ -275,3 +275,157 @@ export const calculateFinancialSummary = (wallets) => {
     return summary;
 };
 
+export const getBalanceAnchor = (wallet) => {
+
+    const anchors = [];
+
+    if (
+        isValidPaise(wallet.openingBalancePaise) &&
+        wallet.openingBalanceAsOf
+    ) {
+
+        anchors.push({
+
+            amountPaise: wallet.openingBalancePaise,
+
+            asOf: new Date(wallet.openingBalanceAsOf),
+
+            status: "MANUAL"
+
+        });
+
+    }
+
+    if (
+        isValidPaise(wallet.reportedBalancePaise) &&
+        wallet.reportedBalanceAsOf
+    ) {
+
+        anchors.push({
+
+            amountPaise: wallet.reportedBalancePaise,
+
+            asOf: new Date(wallet.reportedBalanceAsOf),
+
+            status: "REPORTED"
+
+        });
+
+    }
+
+    const validAnchors = anchors.filter(
+        anchor => Number.isFinite(anchor.asOf.getTime())
+    );
+
+    if (validAnchors.length === 0) {
+        return null;
+    }
+
+    validAnchors.sort((a, b) => {
+
+        const difference =
+            b.asOf.getTime() - a.asOf.getTime();
+
+        if (difference !== 0) {
+            return difference;
+        }
+
+        // Prefer a reported balance when timestamps match.
+
+        return Number(b.status === "REPORTED") -
+            Number(a.status === "REPORTED");
+
+    });
+
+    return validAnchors[0];
+
+};
+
+export const calculateBalanceFromAnchor = ({
+    wallet,
+    transactions
+}) => {
+
+    const anchor = getBalanceAnchor(wallet);
+
+    if (!anchor) {
+
+        return {
+
+            curBalancePaise: null,
+
+            balanceStatus: "UNKNOWN",
+
+            balanceAsOf: null
+
+        };
+
+    }
+
+    let balancePaise = anchor.amountPaise;
+
+    let latestDate = new Date(anchor.asOf);
+
+    let appliedTransactions = 0;
+
+    for (const transaction of transactions) {
+
+        if (transaction.reviewStatus !== "ACCEPTED") {
+            continue;
+        }
+
+        const transactionDate = new Date(transaction.date);
+
+        if (!Number.isFinite(transactionDate.getTime())) {
+            throw new Error("Invalid stored transaction date.");
+        }
+
+        // Transactions already reflected in the anchor
+        // must not be applied again.
+
+        if (transactionDate <= anchor.asOf) {
+            continue;
+        }
+
+        // Date-only transactions require separate
+        // reconciliation logic during ingestion.
+
+        if (transaction.datePrecision !== "DATETIME") {
+            continue;
+        }
+
+        const delta = calculateBalanceDelta({
+
+            accType: wallet.accType,
+
+            direction: transaction.direction,
+
+            amountPaise: transaction.amountPaise
+
+        });
+
+        balancePaise = addPaise(balancePaise, delta);
+
+        appliedTransactions++;
+
+        if (transactionDate > latestDate) {
+
+            latestDate = transactionDate;
+
+        }
+
+    }
+
+    return {
+
+        curBalancePaise: balancePaise,
+
+        balanceStatus: appliedTransactions > 0
+            ? "ESTIMATED"
+            : anchor.status,
+
+        balanceAsOf: latestDate
+
+    };
+
+};

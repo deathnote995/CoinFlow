@@ -107,6 +107,13 @@ const transactionSchema = new mongoose.Schema({
         required: true
     },
 
+    sourceNamespace: {
+        type: String,
+        trim: true,
+        maxlength: 256,
+        default: null
+    },
+
     sourceRecordId: {
         type: String,
         trim: true,
@@ -145,6 +152,14 @@ const transactionSchema = new mongoose.Schema({
         default: "ACCEPTED"
     },
 
+    reviewReason: {
+        type: String,
+        enum: [
+            "POTENTIAL_DUPLICATE",
+            "AMBIGUOUS_TIMESTAMP"
+        ],
+        default: null
+    },
 
     // Transfer identification
 
