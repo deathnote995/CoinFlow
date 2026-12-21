@@ -1,266 +1,109 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import AppSidebarShell from "../layout/AppSidebarShell";
+import LedgerEntries from "../dashboard/LedgerEntries.jsx";
+import LedgerEntryForm from "../dashboard/LedgerEntryForm.jsx";
 import { useDashboardStore } from "../../store/useDashboardStore.js";
+import { fetchWallets } from "../../services/walletApi.js";
+import { useFinancialRefresh } from "../../hooks/useFinancialRefresh.js";
+import { useLedgerHistory } from "../../hooks/useLedgerHistory.js";
+import { makeDateFilters, TRANSACTION_TYPES, SOURCES } from "../../utils/ledger.js";
 
-function formatMonthHeading(yyyyMm) {
-  const [year, month] = yyyyMm.split("-");
-  const date = new Date(Number(year), Number(month) - 1, 1);
-  return date.toLocaleString("en-IN", { month: "long", year: "numeric" });
-}
+const EMPTY_FILTERS = { walletId: "", type: "", direction: "", source: "", reviewStatus: "", category: "", start: "", end: "" };
+const style = { backgroundColor: "var(--bg-app)", borderColor: "var(--border-color)", color: "var(--text-main)" };
+const inputClass = "w-full rounded-lg border px-3 py-2 text-sm";
+const Field = ({ label, children }) => <label className="space-y-1"><span className="block text-xs font-medium">{label}</span>{children}</label>;
+const options = values => values.map(value => <option key={value} value={value}>{value}</option>);
 
-const TransactionsHistoryPage = () => {
-  const transactions = useDashboardStore((s) => s.transactions);
-  const fetchDashboardData = useDashboardStore((s) => s.fetchDashboardData);
-  const planType = useDashboardStore((s) => s.accountPlan);
-
-  // Scoped strictly to /transactions page (date + time filter)
-  const [startDateTime, setStartDateTime] = useState("");
-  const [endDateTime, setEndDateTime] = useState("");
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [uploadSource, setUploadSource] = useState("device"); // "device" | "cloud" | "drive"
-  const [fileName, setFileName] = useState("");
-  const [uploadStatus, setUploadStatus] = useState("");
+export default function TransactionHistoryPage() {
+  const wallets = useDashboardStore(s => s.wallets);
+  const userId = useDashboardStore(s => s.currentUser?.id);
+  const pending = useDashboardStore(s => s.pendingTransaction);
+  const busy = useDashboardStore(s => s.transactionMutationLoading);
+  const fetchSummary = useDashboardStore(s => s.fetchDashboardData);
+  const [allWallets, setAllWallets] = useState([]);
+  const [accountError, setAccountError] = useState("");
+  const [draft, setDraft] = useState(EMPTY_FILTERS);
+  const [applied, setApplied] = useState({});
+  const [page, setPage] = useState(1);
+  const [filterError, setFilterError] = useState("");
+  const [form, setForm] = useState(null);
+  const [message, setMessage] = useState("");
+  const [accountReload, setAccountReload] = useState(0);
+  const history = useLedgerHistory({ ...applied, page, limit: 20 });
+  useFinancialRefresh();
 
   useEffect(() => {
-    if (!transactions.length) {
-      fetchDashboardData();
-    }
-  }, [transactions.length, fetchDashboardData]);
+    if (!userId) return;
+    let active = true;
+    fetchWallets(true).then(response => {
+      if (!response?.success || !Array.isArray(response.data)) throw new Error("Invalid accounts response.");
+      if (active) { setAllWallets(response.data); setAccountError(""); }
+    }).catch(() => { if (active) setAccountError("Archived account names could not be loaded."); });
+    return () => { active = false; };
+  }, [userId, accountReload]);
 
-  const dateTimeFiltered = useMemo(() => {
-    return transactions.filter((tx) => {
-      const txStamp = `${tx.date || "2026-11-01"}T${tx.time || "00:00"}`;
-      if (startDateTime && txStamp < startDateTime) return false;
-      if (endDateTime && txStamp > endDateTime) return false;
-      return true;
-    });
-  }, [transactions, startDateTime, endDateTime]);
+  useEffect(() => {
+    if (!pending && !busy) return;
+    const warn = event => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending, busy]);
 
-  const groupedByMonth = useMemo(() => {
-    const map = {};
-    for (const tx of dateTimeFiltered) {
-      const key = (tx.date || "2026-11-01").slice(0, 7);
-      if (!map[key]) map[key] = [];
-      map[key].push(tx);
-    }
-    return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [dateTimeFiltered]);
-
-  const handleStatementSubmit = (e) => {
-    e.preventDefault();
-    setUploadStatus(
-      `Statement queued from ${
-        uploadSource === "device" ? "This Device" : uploadSource === "cloud" ? "Cloud Storage" : "Google Drive"
-      }${fileName ? ` (${fileName})` : ""}. Backend parser endpoint will process this once connected.`
-    );
+  const accounts = [...new Map([...allWallets, ...wallets].map(w => [w._id, w])).values()];
+  const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
+  const apply = event => {
+    event.preventDefault();
+    try {
+      const { start, end, ...rest } = draft;
+      setApplied({ ...rest, category: rest.category.trim(), ...makeDateFilters(start, end) });
+      setPage(1); setFilterError("");
+    } catch (error) { setFilterError(error.message); }
   };
+  const refresh = () => { history.refresh(); void fetchSummary({ force: true }); setAccountReload(n => n + 1); };
+  const receipt = history.data;
+  const lastPage = Math.max(1, receipt?.totalPages || 1);
 
   return (
-    <AppSidebarShell
-      pageTitle="Transaction Statement by Month"
-      pageSubtitle="Grouped month by month with page-level date-time filtering and statement upload"
-    >
-      {/* Page-Only Date-Time Filter + Upload Bank Statement Button */}
-      <div className="cf-card flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold">From Date &amp; Time</label>
-            <input
-              type="datetime-local"
-              value={startDateTime}
-              onChange={(e) => setStartDateTime(e.target.value)}
-              style={{ backgroundColor: "var(--bg-app)", borderColor: "var(--border-color)", color: "var(--text-main)" }}
-              className="rounded-lg border px-3 py-1.5 text-xs"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold">To Date &amp; Time</label>
-            <input
-              type="datetime-local"
-              value={endDateTime}
-              onChange={(e) => setEndDateTime(e.target.value)}
-              style={{ backgroundColor: "var(--bg-app)", borderColor: "var(--border-color)", color: "var(--text-main)" }}
-              className="rounded-lg border px-3 py-1.5 text-xs"
-            />
-          </div>
-          <div className="flex items-end">
-            <button
-              type="button"
-              onClick={() => {
-                setStartDateTime("");
-                setEndDateTime("");
-              }}
-              style={{ borderColor: "var(--border-color)" }}
-              className="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold"
-            >
-              Reset Date-Time
-            </button>
-          </div>
+    <AppSidebarShell pageTitle="Transactions" pageSubtitle="Your financial ledger across all accounts">
+      <div className="cf-card flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-lg font-bold">Transaction history</h2><p className="text-xs" style={{ color: "var(--text-muted)" }}>Bank statements and SMS ingestion will be connected in a later milestone.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={refresh} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border-color)" }}>Refresh</button>
+          {!pending && <><button type="button" disabled={busy} onClick={() => { setForm("manual"); setMessage(""); }} className="cf-btn-primary text-xs">+ Add Transaction</button><button type="button" disabled={busy} onClick={() => { setForm("transfer"); setMessage(""); }} className="rounded-lg border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-color)" }}>Record Transfer</button></>}
+          {pending && !form && <button type="button" onClick={() => setForm(pending.kind)} className="cf-btn-primary text-xs">Resolve unconfirmed request</button>}
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setUploadStatus("");
-            setUploadModalOpen(true);
-          }}
-          className="cf-btn-primary shrink-0 text-xs"
-        >
-          + Upload Bank Statement
-        </button>
       </div>
-
-      {/* Month-by-Month Grouped Feed */}
-      {groupedByMonth.length === 0 ? (
-        <div className="cf-card text-center text-sm">
-          No transactions match this filter or API data yet.
+      {message && <p role="status" className="text-sm font-medium text-emerald-600">{message}</p>}
+      {form && <LedgerEntryForm key={form} kind={form} onClose={() => setForm(null)} onSaved={setMessage} />}
+      {pending && !form && <p role="alert" className="text-sm text-amber-600">A previous request is unconfirmed. Resolve it before adding another entry.</p>}
+      <form onSubmit={apply} className="cf-card space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Field label="From date (IST)"><input type="date" value={draft.start} onChange={e => change("start", e.target.value)} className={inputClass} style={style} /></Field>
+          <Field label="To date (IST, inclusive)"><input type="date" value={draft.end} onChange={e => change("end", e.target.value)} className={inputClass} style={style} /></Field>
+          <Field label="Account"><select value={draft.walletId} onChange={e => change("walletId", e.target.value)} className={inputClass} style={style}><option value="">All accounts</option>{accounts.map(w => <option key={w._id} value={w._id}>{w.accName}{w.isActive === false ? " (archived)" : ""}</option>)}</select></Field>
+          <Field label="Type"><select value={draft.type} onChange={e => change("type", e.target.value)} className={inputClass} style={style}><option value="">All types</option>{options(TRANSACTION_TYPES)}</select></Field>
+          <Field label="Direction"><select value={draft.direction} onChange={e => change("direction", e.target.value)} className={inputClass} style={style}><option value="">All directions</option>{options(["DEBIT", "CREDIT"])}</select></Field>
+          <Field label="Source"><select value={draft.source} onChange={e => change("source", e.target.value)} className={inputClass} style={style}><option value="">All sources</option>{options(SOURCES)}</select></Field>
+          <Field label="Review status"><select value={draft.reviewStatus} onChange={e => change("reviewStatus", e.target.value)} className={inputClass} style={style}><option value="">All statuses</option>{options(["ACCEPTED", "NEEDS_REVIEW"])}</select></Field>
+          <Field label="Category"><input value={draft.category} maxLength={100} onChange={e => change("category", e.target.value)} placeholder="Exact category name" className={inputClass} style={style} /></Field>
         </div>
-      ) : (
-        <div className="space-y-6">
-          {groupedByMonth.map(([monthKey, items]) => {
-            const monthExpense = items
-              .filter((i) => i.type === "expense")
-              .reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
-            const monthIncome = items
-              .filter((i) => i.type === "income")
-              .reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
-
-            return (
-              <section key={monthKey} className="cf-card space-y-4">
-                <div
-                  style={{ borderColor: "var(--border-color)" }}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
-                >
-                  <div>
-                    <h2 className="text-lg font-bold">{formatMonthHeading(monthKey)}</h2>
-                    <p style={{ color: "var(--text-muted)" }} className="text-xs">
-                      {items.length} transactions
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-4 text-xs font-semibold">
-                    <span className="text-emerald-600 dark:text-emerald-400">
-                      Inflow: +₹{monthIncome.toLocaleString("en-IN")}
-                    </span>
-                    <span style={{ color: "var(--accent)" }}>
-                      Spend: -₹{monthExpense.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="divide-y" style={{ borderColor: "var(--border-color)" }}>
-                  {items.map((tx) => {
-                    const isIncome = tx.type === "income";
-                    return (
-                      <div key={tx.id} className="flex items-center justify-between gap-4 py-3 text-xs sm:text-sm">
-                        <div>
-                          <p className="font-semibold">{tx.title}</p>
-                          <p style={{ color: "var(--text-muted)" }} className="text-xs">
-                            {tx.date} {tx.time ? `· ${tx.time}` : ""} · {tx.category} · {tx.wallet}
-                            {planType === "family" ? ` · ${tx.member || "Self"}` : ""}
-                          </p>
-                        </div>
-                        <span
-                          style={{ color: isIncome ? "#16a34a" : "var(--accent)" }}
-                          className="font-bold whitespace-nowrap"
-                        >
-                          {isIncome ? "+" : "-"}₹{Number(tx.amount).toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })}
+        {filterError && <p role="alert" className="text-sm text-red-500">{filterError}</p>}
+        {accountError && <p role="status" className="text-xs text-amber-600">{accountError}</p>}
+        <div className="flex gap-2"><button className="cf-btn-primary text-xs" type="submit">Apply filters</button><button className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border-color)" }} type="button" onClick={() => { setDraft(EMPTY_FILTERS); setApplied({}); setPage(1); setFilterError(""); }}>Reset</button></div>
+      </form>
+      <section className="cf-card">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-bold">{receipt ? receipt.totalCount + " ledger entries" : "Ledger entries"}</h2>
+          {history.loading && <span role="status" className="text-xs" style={{ color: "var(--text-muted)" }}>Updating…</span>}
         </div>
-      )}
-
-      {/* Upload Bank Statement Popup Modal */}
-      {uploadModalOpen && (
-        <div
-          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
-          <div
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-color)" }}
-            className="w-full max-w-md rounded-2xl border p-6 shadow-xl"
-          >
-            <h2 className="text-lg font-bold">Upload Bank Statement</h2>
-            <p style={{ color: "var(--text-muted)" }} className="mt-1 text-xs">
-              Choose where to import your statement PDF or CSV from.
-            </p>
-
-            <form onSubmit={handleStatementSubmit} className="mt-4 space-y-4">
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                {[
-                  { id: "device", label: "This Device" },
-                  { id: "cloud", label: "Cloud" },
-                  { id: "drive", label: "Google Drive" },
-                ].map((src) => (
-                  <button
-                    key={src.id}
-                    type="button"
-                    onClick={() => setUploadSource(src.id)}
-                    style={{
-                      backgroundColor: uploadSource === src.id ? "var(--accent-soft)" : "var(--bg-app)",
-                      borderColor: uploadSource === src.id ? "var(--accent)" : "var(--border-color)",
-                      color: uploadSource === src.id ? "var(--accent)" : "var(--text-main)",
-                    }}
-                    className="cursor-pointer rounded-lg border py-2 font-semibold"
-                  >
-                    {src.label}
-                  </button>
-                ))}
-              </div>
-
-              {uploadSource === "device" ? (
-                <input
-                  type="file"
-                  accept=".csv,.pdf,.xlsx"
-                  onChange={(e) => setFileName(e.target.files?.[0]?.name || "")}
-                  style={{ backgroundColor: "var(--bg-app)", borderColor: "var(--border-color)" }}
-                  className="w-full rounded-lg border p-2 text-xs"
-                />
-              ) : (
-                <input
-                  type="text"
-                  placeholder={
-                    uploadSource === "cloud"
-                      ? "Paste cloud file link or path"
-                      : "Paste Google Drive share link"
-                  }
-                  value={fileName}
-                  onChange={(e) => setFileName(e.target.value)}
-                  style={{ backgroundColor: "var(--bg-app)", borderColor: "var(--border-color)", color: "var(--text-main)" }}
-                  className="w-full rounded-lg border px-3 py-2 text-xs"
-                />
-              )}
-
-              {uploadStatus && (
-                <p style={{ color: "var(--accent)" }} className="text-xs font-medium">
-                  {uploadStatus}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setUploadModalOpen(false)}
-                  style={{ borderColor: "var(--border-color)" }}
-                  className="cursor-pointer rounded-lg border px-4 py-2 text-xs font-semibold"
-                >
-                  Close
-                </button>
-                <button type="submit" className="cf-btn-primary text-xs">
-                  Import Statement
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+        {history.error && <p role="alert" className="py-2 text-sm text-red-500">{history.error}{receipt ? " Showing previously loaded data." : ""}</p>}
+        {receipt && <LedgerEntries entries={receipt.data} wallets={accounts} />}
+        {receipt && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" disabled={page <= 1 || history.loading} onClick={() => setPage(p => p - 1)} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40" style={{ borderColor: "var(--border-color)" }}>Previous</button>
+          <span className="text-xs">Page {page} of {lastPage}</span>
+          <button type="button" disabled={page >= lastPage || history.loading} onClick={() => setPage(p => p + 1)} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40" style={{ borderColor: "var(--border-color)" }}>Next</button>
+        </div>}
+      </section>
     </AppSidebarShell>
   );
-};
-
-export default TransactionsHistoryPage;
+}

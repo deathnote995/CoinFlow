@@ -6,6 +6,8 @@ import {
   updateWallet,
 } from "../services/walletApi.js";
 
+import { createManualTransaction, createTransfer } from "../services/transactionApi.js";
+
 let financialSessionVersion = 0
 let financialRequestId = 0
 
@@ -60,6 +62,9 @@ export const useDashboardStore = create((set, get) => ({
   loading: false,
   error: null,
   financialSummary: null,
+  ledgerRevision: 0,
+  pendingTransaction: null,
+  transactionMutationLoading: false,
   walletsLoaded: false,
   walletMutationLoading: false,
   maximizedChartId: null,
@@ -74,7 +79,10 @@ export const useDashboardStore = create((set, get) => ({
     financialSessionVersion += 1
     financialRequestId += 1
     set({
-      financialLSummary: null,
+      financialSummary: null,
+      ledgerRevision: 0,
+      pendingTransaction: null,
+      transactionMutationLoading: false,
       walletsLoaded: false,
       walletMutationLoading: false,
 
@@ -208,22 +216,9 @@ export const useDashboardStore = create((set, get) => ({
     return { ok: true, downgraded: false };
   },
 
-  // fetchDashboardData: async () => {
-  //   set({ loading: true, error: null });
-  //   try {
-  //     const [wallets, transactions] = await Promise.all([fetchWallets(), fetchTransactions()]);
-  //     set({ wallets, transactions, loading: false });
-  //   } catch (err) {
-  //     set({
-  //       wallets: [],
-  //       transactions: [],
-  //       loading: false,
-  //       error: err.message || "Unable to connect to API server",
-  //     });
-  //   }
-  // },
-
-  fetchDashboardData: async () => {
+  fetchDashboardData: async (options = {}) => {
+    if (!get().currentUser?.id) return false;
+    if (get().loading && !options.force) return false;
     const sessionVersion = financialSessionVersion;
     const requestId = ++financialRequestId;
 
@@ -256,54 +251,56 @@ export const useDashboardStore = create((set, get) => ({
     }
   },
 
-  // addTransaction: async (entry) => {
-  //   const { accountPlan, currentUser, familyMembers } = get();
-  //   const isFamily = accountPlan === "family";
-  //   const author =
-  //     isFamily && entry.memberId
-  //       ? familyMembers.find((m) => m.id === entry.memberId) || currentUser
-  //       : currentUser;
+  // Keep the exact original payload and UUID after an uncertain transport error.
+  submitLedgerEntry: async (entry) => {
+    if (!get().currentUser?.id || get().transactionMutationLoading)
+      throw new Error("Another operation is in progress or your session has ended.");
 
-  //   const now = new Date();
-  //   const pad = (n) => String(n).padStart(2, "0");
-  //   const defaultTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const pending = get().pendingTransaction;
+    if (pending && entry)
+      throw new Error("Resolve the previous request before recording another transaction.");
 
-  //   const payload = {
-  //     ...entry,
-  //     time: entry.time || defaultTime,
-  //     memberId: author?.id || null,
-  //     member: author?.name || "Self",
-  //     visibility: isFamily ? entry.visibility || "shared" : "private",
-  //   };
+    const request = pending || entry;
+    if (!request) throw new Error("No transaction to retry.");
 
-  //   const saved = await createTransaction(payload);
-  //   set((state) => ({
-  //     transactions: [saved, ...state.transactions],
-  //     wallets: state.wallets.map((w) => {
-  //       if (w.name !== saved.wallet) return w;
-  //       const delta = saved.type === "income" ? Number(saved.amount) : -Number(saved.amount);
-  //       return { ...w, balance: Math.max(0, Number(w.balance) + delta) };
-  //     }),
-  //   }));
-  // },
+    const sessionVersion = financialSessionVersion;
+    set({ pendingTransaction: request, transactionMutationLoading: true });
 
-  addTransaction: async () => {
+    try {
+      const result = request.kind === "transfer"
+        ? await createTransfer(request.payload)
+        : await createManualTransaction(request.payload);
 
-    throw new Error(
-        "Transaction processing will be available after the ingestion engine is integrated."
-    );
+      if (sessionVersion !== financialSessionVersion) return null;
+      if (!result || typeof result.duplicate !== "boolean")
+        throw new Error("Unexpected response. The operation may have been saved.");
+
+      // The write succeeded. A failing refresh must never turn it into a failed write.
+      set((state) => ({ pendingTransaction: null, ledgerRevision: state.ledgerRevision + 1 }));
+      const refreshed = await get().fetchDashboardData({ force: true });
+      if (sessionVersion !== financialSessionVersion) return null;
+      return { result, refreshed };
+    } catch (error) {
+      if (sessionVersion !== financialSessionVersion) return null;
+      // Only known rejection statuses allow starting a new request automatically.
+      if ([400, 401, 403, 404, 409, 422].includes(error.status)) {
+        set({ pendingTransaction: null });
+      }
+      throw error;
+    } finally {
+      if (sessionVersion === financialSessionVersion)
+        set({ transactionMutationLoading: false });
+    }
   },
 
-  // addWallet: async ({ name, type, balance, lowThreshold }) => {
-  //   const payload = {
-  //     name: name.trim(),
-  //     type,
-  //     balance: Number(balance) || 0,
-  //     lowThreshold: Number(lowThreshold) || 1000,
-  //   };
-  //   const saved = await createWallet(payload);
-  //   set((state) => ({ wallets: [...state.wallets, saved] }));
-  // },
+  discardPendingTransaction: () => {
+    if (!get().transactionMutationLoading) set({ pendingTransaction: null });
+  },
+
+  // Old mock-data table must not submit an incompatible payload.
+  addTransaction: async () => {
+    throw new Error("Record transactions from the Transactions page.");
+  },
 
   addWallet: (payload) => {
 
@@ -341,7 +338,7 @@ export const useDashboardStore = create((set, get) => ({
       if (!response?.success)
         throw new Error(response?.message || "Wallet operation failed.");
 
-      await get().fetchDashboardData();
+      await get().fetchDashboardData({ force: true });
 
       if (sessionVersion !== financialSessionVersion)
         return null;
