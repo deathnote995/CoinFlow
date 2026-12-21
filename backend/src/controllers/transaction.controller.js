@@ -14,6 +14,7 @@ import {
 
 import {
     processTransaction,
+    processTransfer,
     parseTransactionDate,
     TransactionError
 } from "../services/transaction.service.js";
@@ -473,5 +474,77 @@ export const bulkCreateTransactions = async (
         message: "Bulk transaction ingestion is not available yet."
 
     });
+
+};
+
+export const createTransfer = async (req, res) => {
+
+    try {
+
+        const {
+            fromWalletId,
+            toWalletId,
+            amount,
+            description,
+            date,
+            sourceRecordId
+        } = req.body || {};
+
+        let amountPaise;
+
+        try {
+
+            amountPaise = rupeesToPaise(amount);
+
+        } catch {
+
+            throw new TransactionError(
+                "Invalid transfer amount."
+            );
+
+        }
+
+        const result = await processTransfer({
+
+            userId: req.user._id,
+
+            input: {
+                fromWalletId,
+                toWalletId,
+                amountPaise,
+                description,
+                date,
+                sourceRecordId
+            }
+
+        });
+
+        let message = "Transfer recorded successfully.";
+
+        if (result.duplicate) {
+
+            message = "Transfer already recorded.";
+
+        } else if (result.needsReview) {
+
+            message = "Transfer recorded and awaiting review.";
+
+        }
+
+        return res.status(
+            result.duplicate ? 200 : 201
+        ).json({
+
+            success: true,
+            message,
+            data: result
+
+        });
+
+    } catch (error) {
+
+        return handleError(res, error);
+
+    }
 
 };

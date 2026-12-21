@@ -231,6 +231,25 @@ transactionSchema.index(
     }
 );
 
+transactionSchema.index(
+    {
+        userId: 1,
+        transferGroupId: 1,
+        direction: 1
+    },
+    {
+        name: "unique_transfer_direction",
+
+        unique: true,
+
+        partialFilterExpression: {
+            transferGroupId: {
+                $type: "string"
+            }
+        }
+    }
+);
+
 
 // Find potential duplicates without rejecting genuine payments
 

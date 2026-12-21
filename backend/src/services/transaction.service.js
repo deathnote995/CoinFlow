@@ -22,7 +22,9 @@ import {
 
 import {
     getBalanceAnchor,
-    calculateBalanceFromAnchor
+    calculateBalanceFromAnchor,
+    isLiquidAccount,
+    isLiabilityAccount
 } from "./balance.service.js";
 
 export class TransactionError extends Error {
@@ -747,6 +749,527 @@ export const processTransaction = async ({
 
                 });
 
+            }
+
+        }
+
+        throw error;
+
+    } finally {
+
+        await session.endSession();
+
+    }
+
+};
+
+const reconcileTransferWallet = async ({
+    wallet,
+    userId,
+    session
+}) => {
+
+    const anchor = getBalanceAnchor(wallet);
+
+    let acceptedTransactions = [];
+
+    if (anchor) {
+
+        acceptedTransactions = await Transaction.find({
+            userId,
+            walletId: wallet._id,
+
+            reviewStatus: "ACCEPTED",
+            datePrecision: "DATETIME",
+
+            date: {
+                $gt: anchor.asOf
+            }
+
+        })
+            .select(
+                "amountPaise direction date " +
+                "datePrecision reviewStatus"
+            )
+            .sort({
+                date: 1,
+                _id: 1
+            })
+            .session(session)
+            .lean();
+
+    }
+
+    const calculatedBalance = calculateBalanceFromAnchor({
+        wallet,
+        transactions: acceptedTransactions
+    });
+
+    wallet.curBalancePaise =
+        calculatedBalance.curBalancePaise;
+
+    wallet.balanceStatus =
+        calculatedBalance.balanceStatus;
+
+    wallet.balanceAsOf =
+        calculatedBalance.balanceAsOf;
+
+    await wallet.save({ session });
+
+    return wallet;
+
+};
+
+export const processTransfer = async ({
+    userId,
+    input
+}) => {
+
+    const {
+        fromWalletId,
+        toWalletId,
+        amountPaise,
+        sourceRecordId,
+        date
+    } = input;
+
+    // 1. Validate wallet IDs.
+
+    if (
+        !isValidId(fromWalletId) ||
+        !isValidId(toWalletId)
+    ) {
+        throw new TransactionError(
+            "Invalid wallet ID."
+        );
+    }
+
+    const fromId = fromWalletId.toLowerCase();
+    const toId = toWalletId.toLowerCase();
+
+    if (fromId === toId) {
+        throw new TransactionError(
+            "Source and destination wallets must be different."
+        );
+    }
+
+    // 2. Validate transfer amount.
+
+    if (!isPositivePaise(amountPaise)) {
+        throw new TransactionError(
+            "Transfer amount must be positive."
+        );
+    }
+
+    // 3. Validate unique client request ID.
+
+    if (
+        typeof sourceRecordId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+            .test(sourceRecordId)
+    ) {
+        throw new TransactionError(
+            "A valid source record UUID is required."
+        );
+    }
+
+    // Stable across retries.
+
+    const transferGroupId =
+        sourceRecordId.toLowerCase();
+
+    const transactionDate =
+        parseTransactionDate(date);
+
+    if (transactionDate.getTime() > Date.now()) {
+        throw new TransactionError(
+            "Future transfers are not supported."
+        );
+    }
+
+    const description = normalizeText(
+        input.description,
+        "description",
+        500
+    ) || "Internal transfer";
+
+
+    // 4. Prepare both transaction documents.
+
+    const buildLeg = (
+        walletId,
+        relatedWalletId,
+        direction
+    ) => {
+
+        const transaction = {
+            userId,
+
+            walletId,
+            relatedWalletId,
+
+            amountPaise,
+            currency: "INR",
+
+            direction,
+            type: "transfer",
+            category: "Transfer",
+
+            description,
+            merchant: null,
+
+            date: transactionDate,
+            datePrecision: "DATETIME",
+
+            source: "MANUAL",
+            sourceNamespace: "coinflow-transfer",
+            sourceRecordId: transferGroupId,
+            transferGroupId
+        };
+
+        return {
+            ...transaction,
+
+            deduplicationKey:
+                generateDeduplicationKey(transaction),
+
+            fingerprint:
+                generateTransactionFingerprint(transaction)
+        };
+
+    };
+
+
+    const legs = [
+
+        buildLeg(fromId, toId, "DEBIT"),
+
+        buildLeg(toId, fromId, "CREDIT")
+
+    ];
+
+
+    // Format response without returning entire wallet documents.
+
+    const formatWallet = (wallet) => ({
+        _id: wallet._id,
+        accName: wallet.accName,
+        accType: wallet.accType,
+        curBalancePaise: wallet.curBalancePaise,
+        balanceStatus: wallet.balanceStatus,
+        balanceAsOf: wallet.balanceAsOf
+    });
+
+    const buildTransferResult = ({
+        transactions,
+        fromWallet,
+        toWallet,
+        duplicate = false
+    }) => ({
+        transferGroupId,
+
+        duplicate,
+
+        needsReview: transactions.some(
+            tx => tx.reviewStatus === "NEEDS_REVIEW"
+        ),
+
+        transactions,
+
+        wallets: {
+            from: formatWallet(fromWallet),
+            to: formatWallet(toWallet)
+        }
+    });
+
+
+    // 5. Handle repeated transfer requests.
+
+    const findExistingTransfer = async (session = null) => {
+
+        const existing = await Transaction.find({
+            userId,
+            transferGroupId
+        }).session(session);
+
+        if (existing.length === 0) {
+            return null;
+        }
+
+        const sameTransfer =
+            existing.length === 2 &&
+
+            legs.every(leg => {
+
+                const match = existing.find(
+                    tx => tx.direction === leg.direction
+                );
+
+                return match &&
+
+                    isSameTransaction(match, leg) &&
+
+                    String(match.relatedWalletId) ===
+                        leg.relatedWalletId &&
+
+                    match.sourceNamespace ===
+                        leg.sourceNamespace &&
+
+                    match.sourceRecordId ===
+                        leg.sourceRecordId;
+
+            });
+
+        if (!sameTransfer) {
+            throw new TransactionError(
+                "Transfer ID already exists with different data.",
+                409
+            );
+        }
+
+        const fromWallet = await Wallet.findOne({
+            _id: fromId,
+            userId
+        }).session(session);
+
+        const toWallet = await Wallet.findOne({
+            _id: toId,
+            userId
+        }).session(session);
+
+        if (!fromWallet || !toWallet) {
+            throw new TransactionError(
+                "Associated wallet not found.",
+                404
+            );
+        }
+
+        return buildTransferResult({
+            transactions: existing,
+            fromWallet,
+            toWallet,
+            duplicate: true
+        });
+
+    };
+
+
+    // 6. Start atomic MongoDB transaction.
+
+    const session = await mongoose.startSession();
+
+    let result;
+
+    try {
+
+        await session.withTransaction(async () => {
+
+            const existing =
+                await findExistingTransfer(session);
+
+            if (existing) {
+
+                result = existing;
+                return;
+
+            }
+
+
+            // 7. Lock both wallets in a consistent order.
+
+            const walletIds = [fromId, toId].sort();
+
+            const wallets = new Map();
+
+            for (const walletId of walletIds) {
+
+                const wallet =
+                    await Wallet.findOneAndUpdate({
+
+                        _id: walletId,
+                        userId,
+                        isActive: true
+
+                    }, {
+
+                        $inc: {
+                            __v: 1
+                        }
+
+                    }, {
+
+                        new: true,
+                        session
+
+                    });
+
+                if (!wallet) {
+
+                    throw new TransactionError(
+                        "Active wallet not found.",
+                        404
+                    );
+
+                }
+
+                wallets.set(walletId, wallet);
+
+            }
+
+            const fromWallet = wallets.get(fromId);
+            const toWallet = wallets.get(toId);
+
+
+            // 8. Validate permitted account types.
+
+            if (!isLiquidAccount(fromWallet.accType)) {
+
+                throw new TransactionError(
+                    "Transfers must originate from a liquid account."
+                );
+
+            }
+
+            if (
+                !isLiquidAccount(toWallet.accType) &&
+                !isLiabilityAccount(toWallet.accType)
+            ) {
+
+                throw new TransactionError(
+                    "Unsupported destination account type."
+                );
+
+            }
+
+
+            // 9. Check for potential duplicates.
+
+            let reviewReason = null;
+
+            for (const leg of legs) {
+
+                const possibleDuplicate =
+                    await Transaction.exists({
+
+                        userId,
+                        walletId: leg.walletId,
+                        fingerprint: leg.fingerprint
+
+                    }).session(session);
+
+                if (possibleDuplicate) {
+
+                    reviewReason = "POTENTIAL_DUPLICATE";
+                    break;
+
+                }
+
+            }
+
+
+            // Check for ambiguous balance timestamps.
+
+            if (!reviewReason) {
+
+                for (const wallet of wallets.values()) {
+
+                    const anchor = getBalanceAnchor(wallet);
+
+                    if (
+                        anchor &&
+                        transactionDate.getTime() ===
+                            anchor.asOf.getTime()
+                    ) {
+
+                        reviewReason = "AMBIGUOUS_TIMESTAMP";
+                        break;
+
+                    }
+
+                }
+
+            }
+
+
+            // 10. Save both transaction documents.
+
+            const transactions = [];
+
+            for (const leg of legs) {
+
+                const transaction = new Transaction({
+
+                    ...leg,
+
+                    reviewStatus: reviewReason
+                        ? "NEEDS_REVIEW"
+                        : "ACCEPTED",
+
+                    reviewReason
+
+                });
+
+                await transaction.save({ session });
+
+                transactions.push(transaction);
+
+            }
+
+
+            // 11. Recalculate both wallet balances.
+
+            if (!reviewReason) {
+
+                await reconcileTransferWallet({
+                    wallet: fromWallet,
+                    userId,
+                    session
+                });
+
+                await reconcileTransferWallet({
+                    wallet: toWallet,
+                    userId,
+                    session
+                });
+
+            }
+
+
+            // 12. Prepare response.
+
+            result = buildTransferResult({
+                transactions,
+                fromWallet,
+                toWallet
+            });
+
+        }, {
+
+            readConcern: {
+                level: "snapshot"
+            },
+
+            writeConcern: {
+                w: "majority"
+            },
+
+            readPreference: "primary"
+
+        });
+
+        return result;
+
+    } catch (error) {
+
+        // Handle concurrent unique-index conflicts.
+
+        if (error.code === 11000) {
+
+            const existing =
+                await findExistingTransfer();
+
+            if (existing) {
+                return existing;
             }
 
         }
