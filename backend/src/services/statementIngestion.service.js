@@ -43,7 +43,7 @@ async function possibleDuplicate({ userId, walletId, row, fingerprint, session }
 
     return Boolean(await Transaction.exists({
         userId, walletId, amountPaise: row.amountPaise,
-        direction: row.direction, $or: signals
+        direction: row.direction, reviewStatus: { $ne: "DUPLICATE" }, $or: signals
     }).session(session));
 }
 
@@ -222,3 +222,4 @@ export async function ingestStatementBatch(input) {
         await session.endSession();
     }
 }
+

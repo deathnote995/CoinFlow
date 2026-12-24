@@ -1,5 +1,6 @@
 import express from 'express'
 import { bulkCreateTransactions, createTransaction, getFilteredWalletTransactions, createTransfer } from '../controllers/transaction.controller.js'
+import { getReview, resolveReview } from '../controllers/transactionReview.controller.js'
 import { protect } from '../middlewares/auth.middleware.js'
 
 const router=express.Router()
@@ -13,6 +14,8 @@ router.post('/bulk',bulkCreateTransactions)
 
 // GET /api/transactions/wallet/:walletId - Fetch transaction history for a specific wallet
 router.get('/',getFilteredWalletTransactions)
+router.get('/:transactionId/review',getReview)
+router.patch('/:transactionId/review',resolveReview)
 
 export default router
 

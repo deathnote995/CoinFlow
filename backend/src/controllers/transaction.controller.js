@@ -306,7 +306,7 @@ export const getFilteredWalletTransactions = async (
         if (reviewStatus !== undefined) {
 
             if (
-                !["ACCEPTED", "NEEDS_REVIEW"].includes(
+                !["ACCEPTED", "NEEDS_REVIEW", "DUPLICATE"].includes(
                     reviewStatus
                 )
             ) {

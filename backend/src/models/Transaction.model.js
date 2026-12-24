@@ -147,7 +147,8 @@ const transactionSchema = new mongoose.Schema({
         type: String,
         enum: [
             "ACCEPTED",
-            "NEEDS_REVIEW"
+            "NEEDS_REVIEW",
+            "DUPLICATE"
         ],
         default: "ACCEPTED"
     },
@@ -159,6 +160,16 @@ const transactionSchema = new mongoose.Schema({
             "AMBIGUOUS_TIMESTAMP"
         ],
         default: null
+    },
+
+    // Original reviewReason stays unchanged for investigation.
+    reviewResolution: {
+        type: new mongoose.Schema({
+            decision: { type: String, enum: ["ACCEPT", "MARK_DUPLICATE"], required: true },
+            resolvedAt: { type: Date, required: true },
+            duplicateOf: { type: mongoose.Schema.Types.ObjectId, ref: "Transaction", default: null }
+        }, { _id: false }),
+        default: undefined
     },
 
     // Transfer identification
@@ -204,6 +215,12 @@ transactionSchema.index({
     date: -1
 });
 
+
+// Paginated review queue (including resolved records).
+transactionSchema.index({ userId: 1, reviewStatus: 1, date: -1, _id: -1 });
+
+// Bounded candidate lookup by account, amount, direction and date.
+transactionSchema.index({ userId: 1, walletId: 1, reviewStatus: 1, amountPaise: 1, direction: 1, date: -1 });
 
 // Wallet-specific transaction history
 

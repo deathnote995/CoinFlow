@@ -8,6 +8,8 @@ import {
 
 import { createManualTransaction, createTransfer } from "../services/transactionApi.js";
 
+import { resolveTransactionReview } from "../services/transactionReviewApi.js";
+
 let financialSessionVersion = 0
 let financialRequestId = 0
 
@@ -295,6 +297,27 @@ export const useDashboardStore = create((set, get) => ({
 
   discardPendingTransaction: () => {
     if (!get().transactionMutationLoading) set({ pendingTransaction: null });
+  },
+
+  submitLedgerReview: async (transactionId, payload) => {
+    if (!get().currentUser?.id || get().transactionMutationLoading || get().pendingTransaction)
+      throw new Error("Finish the previous transaction operation first.");
+    const sessionVersion = financialSessionVersion;
+    set({ transactionMutationLoading: true });
+    try {
+      const result = await resolveTransactionReview(transactionId, payload);
+      if (sessionVersion !== financialSessionVersion) return null;
+      set(state => ({ ledgerRevision: state.ledgerRevision + 1 }));
+      const refreshed = await get().fetchDashboardData({ force: true });
+      if (sessionVersion !== financialSessionVersion) return null;
+      return { result, refreshed };
+    } catch(error) {
+      if (sessionVersion !== financialSessionVersion) return null;
+      throw error;
+    } finally {
+      if (sessionVersion === financialSessionVersion)
+        set({ transactionMutationLoading: false });
+    }
   },
 
   // Old mock-data table must not submit an incompatible payload.

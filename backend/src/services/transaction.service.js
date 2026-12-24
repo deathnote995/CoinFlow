@@ -27,6 +27,8 @@ import {
     isLiabilityAccount
 } from "./balance.service.js";
 
+import { indianDayBounds } from "../utils/statementIngestion.util.js";
+
 export class TransactionError extends Error {
 
     constructor(message, statusCode = 400) {
@@ -538,7 +540,8 @@ export const processTransaction = async ({
 
                 }
 
-                // Check potential duplicates.
+                // Check potential duplicates, including earlier imported date-only rows.
+                const { start, end } = indianDayBounds(normalized.date);
 
                 const possibleDuplicate =
                     await Transaction.exists({
@@ -547,7 +550,13 @@ export const processTransaction = async ({
 
                         walletId: wallet._id,
 
-                        fingerprint: normalized.fingerprint
+                        amountPaise: normalized.amountPaise,
+                        direction: normalized.direction,
+                        reviewStatus: { $ne: "DUPLICATE" },
+                        $or: [
+                            { fingerprint: normalized.fingerprint },
+                            { datePrecision: "DATE", date: { $gte: start, $lte: end } }
+                        ]
 
                     }).session(session);
 
@@ -1148,12 +1157,19 @@ export const processTransfer = async ({
 
             for (const leg of legs) {
 
+                const { start, end } = indianDayBounds(leg.date);
                 const possibleDuplicate =
                     await Transaction.exists({
 
                         userId,
                         walletId: leg.walletId,
-                        fingerprint: leg.fingerprint
+                        amountPaise: leg.amountPaise,
+                        direction: leg.direction,
+                        reviewStatus: { $ne: "DUPLICATE" },
+                        $or: [
+                            { fingerprint: leg.fingerprint },
+                            { datePrecision: "DATE", date: { $gte: start, $lte: end } }
+                        ]
 
                     }).session(session);
 

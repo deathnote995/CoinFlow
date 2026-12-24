@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AppSidebarShell from "../layout/AppSidebarShell";
+import TransactionReviewPanel from "../dashboard/TransactionReviewPanel.jsx";
 import LedgerEntries from "../dashboard/LedgerEntries.jsx";
 import LedgerEntryForm from "../dashboard/LedgerEntryForm.jsx";
 import { useDashboardStore } from "../../store/useDashboardStore.js";
@@ -76,6 +77,7 @@ export default function TransactionHistoryPage() {
       {message && <p role="status" className="text-sm font-medium text-emerald-600">{message}</p>}
       {form && <LedgerEntryForm key={form} kind={form} onClose={() => setForm(null)} onSaved={setMessage} />}
       {pending && !form && <p role="alert" className="text-sm text-amber-600">A previous request is unconfirmed. Resolve it before adding another entry.</p>}
+      <TransactionReviewPanel wallets={accounts} />
       <form onSubmit={apply} className="cf-card space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Field label="From date (IST)"><input type="date" value={draft.start} onChange={e => change("start", e.target.value)} className={inputClass} style={style} /></Field>
@@ -84,7 +86,7 @@ export default function TransactionHistoryPage() {
           <Field label="Type"><select value={draft.type} onChange={e => change("type", e.target.value)} className={inputClass} style={style}><option value="">All types</option>{options(TRANSACTION_TYPES)}</select></Field>
           <Field label="Direction"><select value={draft.direction} onChange={e => change("direction", e.target.value)} className={inputClass} style={style}><option value="">All directions</option>{options(["DEBIT", "CREDIT"])}</select></Field>
           <Field label="Source"><select value={draft.source} onChange={e => change("source", e.target.value)} className={inputClass} style={style}><option value="">All sources</option>{options(SOURCES)}</select></Field>
-          <Field label="Review status"><select value={draft.reviewStatus} onChange={e => change("reviewStatus", e.target.value)} className={inputClass} style={style}><option value="">All statuses</option>{options(["ACCEPTED", "NEEDS_REVIEW"])}</select></Field>
+          <Field label="Review status"><select value={draft.reviewStatus} onChange={e => change("reviewStatus", e.target.value)} className={inputClass} style={style}><option value="">All statuses</option>{options(["ACCEPTED", "NEEDS_REVIEW", "DUPLICATE"])}</select></Field>
           <Field label="Category"><input value={draft.category} maxLength={100} onChange={e => change("category", e.target.value)} placeholder="Exact category name" className={inputClass} style={style} /></Field>
         </div>
         {filterError && <p role="alert" className="text-sm text-red-500">{filterError}</p>}

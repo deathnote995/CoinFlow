@@ -9,6 +9,7 @@ export default function LedgerEntries({ entries, wallets }) {
     <ul className="space-y-1">
       {groupLedgerEntries(entries).map(({ key, tx, paired }) => {
         const transfer = tx.type === "transfer";
+        const duplicate = tx.reviewStatus === "DUPLICATE" || paired?.reviewStatus === "DUPLICATE";
         const review = tx.reviewStatus === "NEEDS_REVIEW" || paired?.reviewStatus === "NEEDS_REVIEW";
         return (
           <li key={key} className="flex flex-wrap items-center justify-between gap-3 border-b py-3 last:border-b-0" style={{ borderColor: "var(--border-color)" }}>
@@ -26,10 +27,11 @@ export default function LedgerEntries({ entries, wallets }) {
                 {tx.category || "General"} · {tx.source || "Unknown source"}
                 {transfer ? (paired ? " · Transfer" : " · Transfer leg") : " · " + tx.type}
               </p>
-              {review && <p className="mt-1 text-xs font-medium text-amber-600">Needs review — not counted in confirmed balances</p>}
+              {duplicate && <p className="mt-1 text-xs font-medium" style={{ color: "var(--text-muted)" }}>Marked duplicate — excluded from ledger deltas</p>}
+              {review && <p className="mt-1 text-xs font-medium text-amber-600">Needs review — excluded from ledger deltas</p>}
             </div>
             <div className="text-right">
-              <p className={"whitespace-nowrap text-sm font-bold " + (transfer ? "" : tx.direction === "CREDIT" ? "text-emerald-600" : "text-red-500")}>
+              <p className={"whitespace-nowrap text-sm font-bold " + (duplicate ? "opacity-60 line-through" : transfer ? "" : tx.direction === "CREDIT" ? "text-emerald-600" : "text-red-500")}>
                 {paired ? "" : tx.direction === "CREDIT" ? "+" : "−"}{formatPaise(tx.amountPaise)}
               </p>
               {!paired && <p className="text-xs" style={{ color: "var(--text-muted)" }}>{tx.direction}</p>}
