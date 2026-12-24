@@ -1,4 +1,5 @@
 import express from "express";
+import { previewInWorker } from "../services/statementPreviewWorker.service.js";
 import {
     MAX_STATEMENT_BYTES, StatementUploadError, inspectStatementBytes,
     createUploadGate, validateUploadHeaders
@@ -22,11 +23,15 @@ function respondError(res, error) {
 }
 
 // Mount AFTER the existing router.use(protect) and the app's CSRF policy.
-// No parser, database access, file writes or external network calls.
-export function inspectStatementUpload(req, res) {
+// No database access, file writes or external network calls.
+function handleStatementUpload(req, res, preview) {
     res.set("Cache-Control", "no-store");
     if (!req.user?._id) return res.status(401).json({ success: false, message: "Authentication required." });
     const format = req.query.format;
+    if (preview && !["csv", "xlsx"].includes(format)) {
+        res.set("Connection","close");
+        return res.status(415).json({success:false,message:"CSV and XLSX preview supported. PDF parsing comes next."});
+    }
     try {
         validateUploadHeaders({
             contentType: req.headers["content-type"],
@@ -43,11 +48,17 @@ export function inspectStatementUpload(req, res) {
         return res.status(permit.status).json({ success: false, message: "Statement upload busy. Please retry shortly." });
     }
     let finished = false;
+    let parsing = false;
+    const cancellation = new AbortController();
+    const onClose = () => {
+        cancellation.abort();
+        if (!parsing) finish();
+    };
     const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
-        res.off("close", finish);
+        res.off("close", onClose);
         permit.release();
     };
     const timer = setTimeout(() => {
@@ -56,15 +67,25 @@ export function inspectStatementUpload(req, res) {
         finish();
     }, deadlineMs);
     timer.unref?.();
-    res.once("close", finish);
+    res.once("close", onClose);
 
     try {
-        readBody(req, res, error => {
+        readBody(req, res, async error => {
             try {
                 if (finished || res.destroyed) return;
                 if (error) return respondError(res, error);
-                const data = inspectStatementBytes(req.body, format);
-                return res.status(200).json({ success: true, data });
+                let data;
+                if (preview) {
+                    // Keep the existing shared concurrency permit until the
+                    // worker terminates, including on client disconnect.
+                    parsing = true;
+                    clearTimeout(timer);
+                    if (!Buffer.isBuffer(req.body)) throw new StatementUploadError("The statement is empty or missing.", 400);
+                    data = await previewInWorker(req.body, format, cancellation.signal);
+                } else {
+                    data = inspectStatementBytes(req.body, format);
+                }
+                if (!res.destroyed && !cancellation.signal.aborted) return res.status(200).json({ success: true, data });
             } catch (error) {
                 return respondError(res, error);
             } finally {
@@ -81,3 +102,6 @@ export function inspectStatementUpload(req, res) {
         return respondError(res, error);
     }
 }
+
+export const inspectStatementUpload = (req, res) => handleStatementUpload(req, res, false);
+export const previewStatementUpload = (req, res) => handleStatementUpload(req, res, true);
