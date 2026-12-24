@@ -8,7 +8,7 @@ export const PREVIEW_ROWS = 25;
 export const MAX_ERRORS = 25;
 const fail = message => { throw new StatementUploadError(message, 422); };
 
-function readDelimited(text, delimiter) {
+function readDelimited(text, delimiter, maxRows = MAX_ROWS + 1) {
     const rows = [];
     let row = [], cell = "", quoted = false, closed = false;
     let line = 1, startLine = 1;
@@ -19,7 +19,7 @@ function readDelimited(text, delimiter) {
     const emit = () => {
         add();
         if (row.some(v => v.trim() !== "")) {
-            if (rows.length >= MAX_ROWS + 1) fail("Statement exceeds 2,000 transaction rows.");
+            if (rows.length >= maxRows) fail("Statement exceeds 2,000 transaction rows.");
             rows.push({ rowNumber: startLine, cells: row });
         }
         row = [];
@@ -80,7 +80,7 @@ function headerMap(header) {
     return { map, pair };
 }
 
-export function parseCsvTable(bytes) {
+export function parseCsvTable(bytes, {recognizesBankHeader} = {}) {
     let content;
     try { content = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
     catch { fail("CSV must use UTF-8 encoding."); }
@@ -90,9 +90,9 @@ export function parseCsvTable(bytes) {
     const candidates = [];
     for (const delimiter of [",", ";", "\t"]) {
         try {
-            const rows = readDelimited(content, delimiter);
+            const rows = readDelimited(content, delimiter, MAX_ROWS + 1 + (recognizesBankHeader ? 30 : 0));
             if (!rows.length) continue;
-            headerMap(rows[0].cells);
+            if (!recognizesBankHeader?.(rows)) headerMap(rows[0].cells);
             candidates.push(rows);
         } catch (error) {
             if (!(error instanceof StatementUploadError)) throw error;

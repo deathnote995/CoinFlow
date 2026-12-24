@@ -1,0 +1,7 @@
+State Bank of India - Synthetic Statement
+Account Number: XXXX4821
+Currency: INR
+Txn Date,Value Date,Description,Ref No./Cheque No.,Debit,Credit,Balance
+1 Jan 2025,1 Jan 2025,Sample purchase,DEMO-001,100.00,,900.00
+2 Jan 2025,2 Jan 2025,Sample credit,DEMO-002,,500.00,1400.00
+3 Jan 2025,3 Jan 2025,Sample cash withdrawal,DEMO-003,200.00,,1200.00

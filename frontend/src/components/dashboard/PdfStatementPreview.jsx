@@ -8,7 +8,7 @@ export default function PdfStatementPreview({result}) {
         </div>
         {result.textPageCount < result.pageCount && <p className="text-xs text-amber-600">Some pages have no extractable text. They may be blank or scanned; OCR is not supported.</p>}
         {result.complexLayout && <p className="text-xs text-amber-600">This PDF has complex text orientation. Preview order may be inaccurate.</p>}
-        <p className="text-xs" style={{color:"var(--text-muted)"}}>Text is not yet validated as bank transactions or balances. Table recognition comes in the next milestone.</p>
+        <p className="text-xs" style={{color:"var(--text-muted)"}}>{result.recognitionMessage || "No supported transaction layout matched. Text preview only; no transactions recognized."}</p>
         <div className="max-h-80 overflow-auto rounded-lg border p-3 text-xs space-y-1" style={{borderColor:"var(--border-color)",backgroundColor:"var(--bg-app)"}}>
             {result.previewLines.map((line,index) => <div key={index} className="flex gap-3">
                 <span className="shrink-0" style={{color:"var(--text-muted)"}}>p.{line.page}</span>

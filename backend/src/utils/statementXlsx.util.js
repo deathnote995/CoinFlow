@@ -151,7 +151,7 @@ function sharedStrings(SaxesParser, bytes) {
         close(node, stack, path) {
             if (node.uri === MAIN && path === "sst/si") {
                 strings.push(current); current = null;
-                if (strings.length > (MAX_ROWS + 1) * MAX_COLUMNS) fail("Too many shared strings.");
+                if (strings.length > (MAX_ROWS + 31) * MAX_COLUMNS) fail("Too many shared strings.");
             }
         }
     });
@@ -211,7 +211,7 @@ function worksheet(SaxesParser, bytes, shared) {
             if (path === "worksheet/sheetData/row") {
                 if (!row) bad();
                 if (row.cells.some(v => typeof v === "object" || v.trim())) {
-                    if (table.length >= MAX_ROWS + 1) fail("Statement exceeds 2,000 transaction rows.");
+                    if (table.length >= MAX_ROWS + 31) fail("Statement exceeds 2,000 transaction rows.");
                     table.push(row);
                 }
                 row = undefined;

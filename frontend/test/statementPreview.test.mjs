@@ -7,7 +7,7 @@ const uploadSource=(await readFile(new URL("../src/services/statementUploadApi.j
 const upload=await import("data:text/javascript;base64,"+Buffer.from(uploadSource).toString("base64"));
 test("preview endpoint sends file as binary and rejects false import claims",async()=>{
     const file=new File(["Date,Description,Debit,Credit\n2025-01-01,a,1,"],"sample.csv");
-    const good={status:"PREVIEW_READY",sizeBytes:file.size,format:"csv",parsingPerformed:true,transactionsImported:0,rowCount:1,validRowCount:1,invalidRowCount:0,previewRows:[{}],errors:[],debitTotalPaise:"100",creditTotalPaise:"0"};
+    const good={status:"PREVIEW_READY",sizeBytes:file.size,format:"csv",parsingPerformed:true,transactionsImported:0,rowCount:1,validRowCount:1,invalidRowCount:0,adapter:"GENERIC_INR_V1",bankHint:null,accountLast4:null,previewRows:[{rowNumber:2,date:"2025-01-01",description:"Example",direction:"DEBIT",type:"unclassified",amountPaise:100,balancePaise:null}],errors:[],debitTotalPaise:"100",creditTotalPaise:"0"};
     const original=globalThis.fetch;
     try {
         globalThis.fetch=async(url,options)=>{
@@ -45,4 +45,21 @@ test("PDF request carries length-prefixed password only in body and propagates 4
         globalThis.fetch=async()=>new Response(JSON.stringify({success:true,data:{...good,transactionsImported:1}}));
         await assert.rejects(upload.previewPdfStatement(file));
     } finally {globalThis.fetch=original;}
+});
+test("recognized PDF accepts normalized rows but rejects invalid financial result",async()=>{
+    const file=new File(["%PDF-1.7\n"],"example.pdf");
+    const good={status:"PREVIEW_READY",format:"pdf",sizeBytes:file.size,parsingPerformed:true,transactionsImported:0,
+        adapter:"SBI_STYLE_V1",bankHint:"SBI",accountLast4:"4821",rowCount:1,validRowCount:1,invalidRowCount:0,
+        previewRows:[{rowNumber:1,date:"2025-01-01",description:"Example",direction:"DEBIT",type:"unclassified",amountPaise:100,balancePaise:900}],
+        errors:[],debitTotalPaise:"100",creditTotalPaise:"0"};
+    const original=globalThis.fetch;
+    try {
+        globalThis.fetch=async()=>new Response(JSON.stringify({success:true,data:good}));
+        assert.equal((await upload.previewPdfStatement(file)).adapter,"SBI_STYLE_V1");
+        for(const bad of [{...good,transactionsImported:1},{...good,accountLast4:"12345678"},
+            {...good,previewRows:[{...good.previewRows[0],amountPaise:1.5}]}]){
+            globalThis.fetch=async()=>new Response(JSON.stringify({success:true,data:bad}));
+            await assert.rejects(upload.previewPdfStatement(file),/Unexpected/);
+        }
+    }finally{globalThis.fetch=original;}
 });

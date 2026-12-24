@@ -1,3 +1,4 @@
+import { adaptSbiPdf } from "./statementSbi.util.js";
 import { TextDecoder } from "node:util";
 import { inspectStatementBytes, MAX_STATEMENT_BYTES, StatementUploadError } from "./statementUpload.util.js";
 
@@ -127,7 +128,19 @@ export function summarizePdfLayout(layout, sizeBytes) {
         previewLines, truncated, complexLayout };
 }
 
-export async function createPdfPreview(bytes) {
+export async function createPdfPreview(bytes, options = {}) {
     const { file, password } = unpackPdfRequest(bytes);
-    return summarizePdfLayout(await extractPdfLayout(file, password), file.length);
+    const layout = await extractPdfLayout(file, password);
+    const raw = summarizePdfLayout(layout, file.length);
+    try {
+        const result = adaptSbiPdf(layout,options);
+        if (result) return { format:"pdf",sizeBytes:file.length,status:"PREVIEW_READY",
+            parsingPerformed:true,transactionsImported:0,...result };
+        return {...raw,recognitionMessage:"No supported bank layout matched. Text preview only; no transaction rows recognized."};
+    } catch (error) {
+        if (!(error instanceof StatementUploadError)) throw error;
+        // Fail closed: do not offer partial transaction candidates if layout
+        // is ambiguous. Retain text preview for troubleshooting.
+        return {...raw,recognitionMessage:"Bank layout was detected but could not be safely interpreted. Text preview only."};
+    }
 }

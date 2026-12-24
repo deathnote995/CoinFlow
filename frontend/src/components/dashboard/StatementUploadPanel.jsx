@@ -81,7 +81,7 @@ export default function StatementUploadPanel() {
                     className="block w-full rounded-lg border p-3 text-xs" style={{borderColor:"var(--border-color)"}} />
             </label>
             {selection && <p className="text-xs" style={{color:"var(--text-muted)"}}>{selection.format.toUpperCase()} · {(selection.sizeBytes / 1024).toFixed(1)} KiB</p>}
-            <p className="text-xs" style={{color:"var(--text-muted)"}}>CSV/XLSX: use Date, Description, Debit and Credit columns (or Amount and Direction). Dates use YYYY-MM-DD or Indian DD/MM/YYYY; workbook must contain one visible sheet with values only. PDF: text extraction, including encrypted statements. Bank-specific transaction recognition comes next.</p>
+            <p className="text-xs" style={{color:"var(--text-muted)"}}>CSV/XLSX: use Date, Description, Debit and Credit columns (or Amount and Direction). Dates use YYYY-MM-DD or Indian DD/MM/YYYY; workbook must contain one visible sheet with values only. SBI-style statements with the supported column layout can be recognized automatically. Unsupported PDFs show text only.</p>
             {selection?.format === "pdf" && <label className="block space-y-1 text-sm">
                 <span className="font-semibold">PDF document password (if required)</span>
                 <input ref={passwordRef} type="password" autoComplete="off" maxLength={256} disabled={busy}
@@ -89,7 +89,7 @@ export default function StatementUploadPanel() {
                 <span className="block text-xs" style={{color:"var(--text-muted)"}}>Leave blank for an unencrypted PDF. Do not enter your CoinFlow or bank login password.</span>
             </label>}
             <div className="flex flex-wrap gap-2">
-                <button className="cf-btn-primary text-xs disabled:opacity-50" disabled={busy || !selection} type="submit">{busy ? "Processing…" : selection?.format === "pdf" ? "Preview PDF text" : "Preview transactions"}</button>
+                <button className="cf-btn-primary text-xs disabled:opacity-50" disabled={busy || !selection} type="submit">{busy ? "Processing…" : "Preview statement"}</button>
                 {(busy || selection) && <button type="button" className="rounded-lg border px-3 py-2 text-xs" style={{borderColor:"var(--border-color)"}} onClick={cancel}>Cancel</button>}
             </div>
             {error && <p role="alert" className="text-sm text-red-500">{error}</p>}

@@ -27,6 +27,30 @@ export async function inspectStatement(file, signal) {
 }
 
 
+function validTransactionPreview(data, format, sizeBytes) {
+    return data?.status === "PREVIEW_READY" && data.format === format &&
+        data.sizeBytes === sizeBytes && data.parsingPerformed === true && data.transactionsImported === 0 &&
+        ["GENERIC_INR_V1","SBI_STYLE_V1"].includes(data.adapter) &&
+        (format !== "pdf" || data.adapter === "SBI_STYLE_V1") &&
+        (data.bankHint === null || data.bankHint === "SBI") &&
+        (data.accountLast4 === null || (typeof data.accountLast4 === "string" && /^\d{4}$/.test(data.accountLast4))) &&
+        Number.isInteger(data.rowCount) && data.rowCount >= 1 && data.rowCount <= 2000 &&
+        Number.isInteger(data.validRowCount) && Number.isInteger(data.invalidRowCount) &&
+        data.validRowCount >= 0 && data.invalidRowCount >= 0 &&
+        data.validRowCount + data.invalidRowCount === data.rowCount &&
+        Array.isArray(data.previewRows) && data.previewRows.length === Math.min(25,data.validRowCount) &&
+        data.previewRows.every(row=>Number.isInteger(row?.rowNumber) && row.rowNumber>0 &&
+            typeof row.date==="string" && /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
+            typeof row.description==="string" && row.description.length<=500 &&
+            ["DEBIT","CREDIT"].includes(row.direction) && row.type==="unclassified" &&
+            Number.isSafeInteger(row.amountPaise) && row.amountPaise>0 &&
+            (row.balancePaise===null || Number.isSafeInteger(row.balancePaise))) &&
+        Array.isArray(data.errors) && data.errors.length === Math.min(25,data.invalidRowCount) &&
+        data.errors.every(error=>Number.isInteger(error?.rowNumber) && typeof error.message==="string") &&
+        typeof data.debitTotalPaise === "string" && typeof data.creditTotalPaise === "string" &&
+        /^\d+$/.test(data.debitTotalPaise) && /^\d+$/.test(data.creditTotalPaise);
+}
+
 export async function previewStatement(file, signal) {
     const format = validateStatementFile(file);
     if (format === "pdf") throw new Error("PDF parsing uses previewPdfStatement.");
@@ -34,16 +58,7 @@ export async function previewStatement(file, signal) {
         method: "POST", rawBody: file, protectedRequest: true, signal
     });
     const data = response?.data;
-    if (!response?.success || data?.status !== "PREVIEW_READY" || data.format !== format ||
-        data.sizeBytes !== file.size || data.parsingPerformed !== true || data.transactionsImported !== 0 ||
-        !Number.isInteger(data.rowCount) || data.rowCount < 1 || data.rowCount > 2000 ||
-        !Number.isInteger(data.validRowCount) || !Number.isInteger(data.invalidRowCount) ||
-        data.validRowCount < 0 || data.invalidRowCount < 0 ||
-        data.validRowCount + data.invalidRowCount !== data.rowCount ||
-        !Array.isArray(data.previewRows) || data.previewRows.length > 25 ||
-        !Array.isArray(data.errors) || data.errors.length > 25 ||
-        typeof data.debitTotalPaise !== "string" || typeof data.creditTotalPaise !== "string" ||
-        !/^\d+$/.test(data.debitTotalPaise) || !/^\d+$/.test(data.creditTotalPaise)) {
+    if (!response?.success || !validTransactionPreview(data, format, file.size)) {
         throw new Error("Unexpected statement preview response.");
     }
     return data;
@@ -68,6 +83,7 @@ export async function previewPdfStatement(file, password = "", signal) {
         method:"POST", rawBody:body, protectedRequest:true, signal
     });
     const data = response?.data;
+    if (response?.success && validTransactionPreview(data,"pdf",file.size)) return data;
     if (!response?.success || data?.status !== "PDF_TEXT_READY" || data.format !== "pdf" ||
         data.sizeBytes !== file.size || data.parsingPerformed !== true || data.transactionsImported !== 0 ||
         !Number.isInteger(data.pageCount) || data.pageCount < 1 || data.pageCount > 50 ||
@@ -76,7 +92,8 @@ export async function previewPdfStatement(file, password = "", signal) {
         !Array.isArray(data.previewLines) || data.previewLines.length !== Math.min(40, data.lineCount) ||
         data.previewLines.some(line => !Number.isInteger(line?.page) || line.page < 1 || line.page > data.pageCount ||
             typeof line.text !== "string" || line.text.length > 500) ||
-        typeof data.truncated !== "boolean" || typeof data.complexLayout !== "boolean") {
+        typeof data.truncated !== "boolean" || typeof data.complexLayout !== "boolean" ||
+        (data.recognitionMessage !== undefined && typeof data.recognitionMessage !== "string")) {
         throw new Error("Unexpected PDF preview response.");
     }
     return data;
