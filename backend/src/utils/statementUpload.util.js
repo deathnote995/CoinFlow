@@ -6,10 +6,11 @@ export const MAX_DECLARED_EXPANDED_BYTES = 40 * 1024 * 1024;
 export const FORMATS = Object.freeze(["csv", "xlsx", "pdf"]);
 
 export class StatementUploadError extends Error {
-    constructor(message, statusCode = 422) {
+    constructor(message, statusCode = 422, code) {
         super(message);
         this.name = "StatementUploadError";
         this.statusCode = statusCode;
+        if (code) this.code = code;
     }
 }
 const fail = (message, statusCode) => { throw new StatementUploadError(message, statusCode); };
@@ -130,7 +131,7 @@ export function createUploadGate({ maxActive = 2, cooldownMs = 3000, maxTracked 
     };
 }
 
-export function validateUploadHeaders({ contentType, contentEncoding, contentLength, format }) {
+export function validateUploadHeaders({ contentType, contentEncoding, contentLength, format, maxBytes = MAX_STATEMENT_BYTES }) {
     if (!FORMATS.includes(format)) fail("Choose a CSV, XLSX or PDF statement.", 415);
     if (typeof contentType !== "string" || contentType.trim().toLowerCase() !== "application/octet-stream") {
         fail("Send the statement as application/octet-stream.", 415);
@@ -142,6 +143,6 @@ export function validateUploadHeaders({ contentType, contentEncoding, contentLen
         if (typeof contentLength !== "string" || !/^\d+$/.test(contentLength)) fail("Invalid Content-Length.", 400);
         const size = Number(contentLength);
         if (size === 0) fail("The statement is empty.", 400);
-        if (!Number.isSafeInteger(size) || size > MAX_STATEMENT_BYTES) fail("Statement exceeds the 5 MiB upload limit.", 413);
+        if (!Number.isSafeInteger(size) || size > maxBytes) fail("Statement exceeds the 5 MiB upload limit.", 413);
     }
 }

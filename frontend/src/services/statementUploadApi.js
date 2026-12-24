@@ -29,7 +29,7 @@ export async function inspectStatement(file, signal) {
 
 export async function previewStatement(file, signal) {
     const format = validateStatementFile(file);
-    if (format === "pdf") throw new Error("PDF parsing will be available in milestone 7.3.");
+    if (format === "pdf") throw new Error("PDF parsing uses previewPdfStatement.");
     const response = await apiRequest(`/transactions/statements/preview?format=${format}`, {
         method: "POST", rawBody: file, protectedRequest: true, signal
     });
@@ -45,6 +45,39 @@ export async function previewStatement(file, signal) {
         typeof data.debitTotalPaise !== "string" || typeof data.creditTotalPaise !== "string" ||
         !/^\d+$/.test(data.debitTotalPaise) || !/^\d+$/.test(data.creditTotalPaise)) {
         throw new Error("Unexpected statement preview response.");
+    }
+    return data;
+}
+
+// PDF preview uses a length-prefixed binary body; no password in the URL,
+// headers, browser storage or CoinFlow authentication.
+export async function previewPdfStatement(file, password = "", signal) {
+    if (validateStatementFile(file) !== "pdf") throw new Error("Choose a PDF file.");
+    if (typeof password !== "string") throw new Error("Invalid PDF password.");
+    const encoded = new TextEncoder().encode(password);
+    let body;
+    try {
+        if (encoded.length > 256) throw new Error("PDF password must be at most 256 UTF-8 bytes.");
+        const prefix = new Uint8Array(2);
+        new DataView(prefix.buffer).setUint16(0, encoded.length);
+        body = new Blob([prefix, encoded, file], {type:"application/octet-stream"});
+    } finally {
+        encoded.fill(0);
+    }
+    const response = await apiRequest("/transactions/statements/preview?format=pdf", {
+        method:"POST", rawBody:body, protectedRequest:true, signal
+    });
+    const data = response?.data;
+    if (!response?.success || data?.status !== "PDF_TEXT_READY" || data.format !== "pdf" ||
+        data.sizeBytes !== file.size || data.parsingPerformed !== true || data.transactionsImported !== 0 ||
+        !Number.isInteger(data.pageCount) || data.pageCount < 1 || data.pageCount > 50 ||
+        !Number.isInteger(data.textPageCount) || data.textPageCount < 1 || data.textPageCount > data.pageCount ||
+        !Number.isInteger(data.lineCount) || data.lineCount < 1 || data.lineCount > 30000 ||
+        !Array.isArray(data.previewLines) || data.previewLines.length !== Math.min(40, data.lineCount) ||
+        data.previewLines.some(line => !Number.isInteger(line?.page) || line.page < 1 || line.page > data.pageCount ||
+            typeof line.text !== "string" || line.text.length > 500) ||
+        typeof data.truncated !== "boolean" || typeof data.complexLayout !== "boolean") {
+        throw new Error("Unexpected PDF preview response.");
     }
     return data;
 }

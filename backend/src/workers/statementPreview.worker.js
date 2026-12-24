@@ -9,5 +9,6 @@ try {
 } catch (error) {
     // No XML/CSV parser messages, stack traces or raw data in error response.
     parentPort.postMessage({ok:false,status:error instanceof StatementUploadError ? error.statusCode : 500,
+        code:error instanceof StatementUploadError ? error.code : undefined,
         message:error instanceof StatementUploadError ? error.message : "Unable to parse statement."});
 } finally { bytes.fill(0); }

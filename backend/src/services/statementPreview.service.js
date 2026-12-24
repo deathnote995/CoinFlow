@@ -2,7 +2,11 @@ import { inspectStatementBytes, StatementUploadError } from "../utils/statementU
 import { parseCsvTable, normalizeStatementTable } from "../utils/statementRows.util.js";
 
 export async function createStatementPreview(bytes, format, options = {}) {
-    if (!["csv","xlsx"].includes(format)) throw new StatementUploadError("CSV and XLSX preview supported. PDF parsing comes next.", 415);
+    if (format === "pdf") {
+        const {createPdfPreview} = await import("../utils/statementPdf.util.js");
+        return createPdfPreview(bytes);
+    }
+    if (!["csv","xlsx"].includes(format)) throw new StatementUploadError("Choose a CSV, XLSX or PDF statement.", 415);
     const metadata = inspectStatementBytes(bytes, format);
     let table, date1904 = false;
     if (format === "csv") table = parseCsvTable(bytes);

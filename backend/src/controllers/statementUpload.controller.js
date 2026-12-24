@@ -1,4 +1,5 @@
 import express from "express";
+import { MAX_PDF_REQUEST_BYTES } from "../utils/statementPdf.util.js";
 import { previewInWorker } from "../services/statementPreviewWorker.service.js";
 import {
     MAX_STATEMENT_BYTES, StatementUploadError, inspectStatementBytes,
@@ -7,13 +8,14 @@ import {
 
 // Route-specific parser; do not raise the global JSON body limit.
 const readBody = express.raw({ type: "application/octet-stream", limit: MAX_STATEMENT_BYTES, inflate: false });
+const readPdfBody = express.raw({type:"application/octet-stream", limit:MAX_PDF_REQUEST_BYTES, inflate:false});
 const gate = createUploadGate();
 const deadlineMs = 45_000;
 
 function respondError(res, error) {
     if (res.destroyed || res.headersSent) return;
     if (error instanceof StatementUploadError) {
-        return res.status(error.statusCode).json({ success: false, message: error.message });
+        return res.status(error.statusCode).json({ success: false, message: error.message, ...(error.code ? {code:error.code} : {}) });
     }
     if (error?.type === "entity.too.large") return res.status(413).json({ success: false, message: "Statement exceeds the 5 MiB upload limit." });
     if (error?.type === "encoding.unsupported") return res.status(415).json({ success: false, message: "Unsupported request encoding." });
@@ -28,16 +30,16 @@ function handleStatementUpload(req, res, preview) {
     res.set("Cache-Control", "no-store");
     if (!req.user?._id) return res.status(401).json({ success: false, message: "Authentication required." });
     const format = req.query.format;
-    if (preview && !["csv", "xlsx"].includes(format)) {
+    if (preview && !["csv", "xlsx", "pdf"].includes(format)) {
         res.set("Connection","close");
-        return res.status(415).json({success:false,message:"CSV and XLSX preview supported. PDF parsing comes next."});
+        return res.status(415).json({success:false,message:"Choose a CSV, XLSX or PDF statement."});
     }
     try {
         validateUploadHeaders({
             contentType: req.headers["content-type"],
             contentEncoding: req.headers["content-encoding"],
             contentLength: req.headers["content-length"],
-            format
+            format, maxBytes: preview && format === "pdf" ? MAX_PDF_REQUEST_BYTES : MAX_STATEMENT_BYTES
         });
     } catch (error) { res.set("Connection", "close"); return respondError(res, error); }
 
@@ -70,7 +72,7 @@ function handleStatementUpload(req, res, preview) {
     res.once("close", onClose);
 
     try {
-        readBody(req, res, async error => {
+        (preview && format === "pdf" ? readPdfBody : readBody)(req, res, async error => {
             try {
                 if (finished || res.destroyed) return;
                 if (error) return respondError(res, error);

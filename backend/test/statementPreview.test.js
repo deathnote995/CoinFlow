@@ -69,8 +69,8 @@ test("CSV row/column limits", () => {
     assert.throws(()=>parseCsvTable(Buffer.from(text)),e=>e.statusCode===422);
     assert.throws(()=>parseCsvTable(Buffer.from("Date,Description,Debit,Credit\n2025-01-01,a,1,"+",".repeat(32))),e=>e.statusCode===422);
 });
-test("PDF preview deliberately not implemented", async () => {
-    await assert.rejects(createStatementPreview(Buffer.from("%PDF-1.7\n"),"pdf"), e=>e.statusCode===415);
+test("PDF preview rejects a missing binary envelope", async () => {
+    await assert.rejects(createStatementPreview(Buffer.from("%PDF-1.7\n"),"pdf"), e=>e.statusCode===400);
 });
 test("worker CSV happy path and cancelled request", async () => {
     const bytes=Buffer.from("Date,Description,Debit,Credit\n2025-01-01,test,1,");

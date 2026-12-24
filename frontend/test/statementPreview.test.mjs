@@ -21,3 +21,28 @@ test("preview endpoint sends file as binary and rejects false import claims",asy
         await assert.rejects(upload.previewStatement(new File(["%PDF-1.7"],"sample.pdf")),/PDF parsing/);
     } finally {globalThis.fetch=original;}
 });
+test("PDF request carries length-prefixed password only in body and propagates 422",async()=>{
+    const file=new File(["%PDF-1.7\n"],"example.pdf");
+    const password=" passé ";
+    const good={status:"PDF_TEXT_READY",format:"pdf",sizeBytes:file.size,parsingPerformed:true,transactionsImported:0,pageCount:1,textPageCount:1,lineCount:1,previewLines:[{page:1,text:"Sample"}],truncated:false,complexLayout:false};
+    const original=globalThis.fetch;
+    try {
+        globalThis.fetch=async(url,options)=>{
+            assert.match(url,/statements\/preview\?format=pdf$/);
+            assert.equal(options.credentials,"include");
+            assert.equal(options.headers["Content-Type"],"application/octet-stream");
+            assert.ok(!JSON.stringify(options.headers).includes(password));
+            const body=new Uint8Array(await options.body.arrayBuffer());
+            const length=new DataView(body.buffer).getUint16(0);
+            assert.equal(new TextDecoder().decode(body.slice(2,2+length)),password);
+            assert.deepEqual(body.slice(2+length),new Uint8Array(await file.arrayBuffer()));
+            return new Response(JSON.stringify({success:true,data:good}));
+        };
+        assert.equal((await upload.previewPdfStatement(file,password)).pageCount,1);
+        await assert.rejects(upload.previewPdfStatement(file,"é".repeat(129)),/256/);
+        globalThis.fetch=async()=>new Response(JSON.stringify({success:false,message:"Incorrect password.",code:"PDF_PASSWORD_INCORRECT"}),{status:422});
+        await assert.rejects(upload.previewPdfStatement(file,"wrong"),error=>error.status===422&&error.data.code==="PDF_PASSWORD_INCORRECT");
+        globalThis.fetch=async()=>new Response(JSON.stringify({success:true,data:{...good,transactionsImported:1}}));
+        await assert.rejects(upload.previewPdfStatement(file));
+    } finally {globalThis.fetch=original;}
+});
