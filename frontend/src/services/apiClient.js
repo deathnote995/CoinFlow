@@ -18,10 +18,18 @@ export async function apiRequest(
     {
         method = 'GET',
         payload,
+        rawBody,
         protectedRequest = false,
         signal
     } = {}
 ) {
+    if (rawBody !== undefined && payload !== undefined) {
+        throw new Error("Provide either JSON payload or rawBody, not both.")
+    }
+    if (rawBody !== undefined && !(rawBody instanceof Blob)) {
+        throw new Error("rawBody must be a File or Blob.")
+    }
+    const timeoutMs = rawBody !== undefined ? 60000 : 15000
     const sessionVersion = requestSessionVersion;
     const response = await fetch(
         `${API_BASE_URL}${endpoint}`,
@@ -29,19 +37,23 @@ export async function apiRequest(
             method,
             credentials: 'include',
             headers: {
-                ...(payload !== undefined
+                ...(rawBody !== undefined
+                    ? { 'Content-Type': 'application/octet-stream' }
+                    : payload !== undefined
                     ? { 'Content-Type': 'application/json' }
                     : {})
             },
-            body: payload !== undefined
+            body: rawBody !== undefined
+                ? rawBody
+                : payload !== undefined
                 ? JSON.stringify(payload)
                 : undefined,
             signal:signal
             ? AbortSignal.any([
                 signal,
-                AbortSignal.timeout(15000)
+                AbortSignal.timeout(timeoutMs)
             ])
-            : AbortSignal.timeout(15000)
+            : AbortSignal.timeout(timeoutMs)
         }
     )
 

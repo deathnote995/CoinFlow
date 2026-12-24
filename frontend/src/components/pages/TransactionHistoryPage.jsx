@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AppSidebarShell from "../layout/AppSidebarShell";
+import StatementUploadPanel from "../dashboard/StatementUploadPanel.jsx";
 import TransactionReviewPanel from "../dashboard/TransactionReviewPanel.jsx";
 import LedgerEntries from "../dashboard/LedgerEntries.jsx";
 import LedgerEntryForm from "../dashboard/LedgerEntryForm.jsx";
@@ -67,7 +68,7 @@ export default function TransactionHistoryPage() {
   return (
     <AppSidebarShell pageTitle="Transactions" pageSubtitle="Your financial ledger across all accounts">
       <div className="cf-card flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-lg font-bold">Transaction history</h2><p className="text-xs" style={{ color: "var(--text-muted)" }}>Bank statements and SMS ingestion will be connected in a later milestone.</p></div>
+        <div><h2 className="text-lg font-bold">Transaction history</h2><p className="text-xs" style={{ color: "var(--text-muted)" }}>Record and review transactions from all your accounts.</p></div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={refresh} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border-color)" }}>Refresh</button>
           {!pending && <><button type="button" disabled={busy} onClick={() => { setForm("manual"); setMessage(""); }} className="cf-btn-primary text-xs">+ Add Transaction</button><button type="button" disabled={busy} onClick={() => { setForm("transfer"); setMessage(""); }} className="rounded-lg border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-color)" }}>Record Transfer</button></>}
@@ -77,6 +78,7 @@ export default function TransactionHistoryPage() {
       {message && <p role="status" className="text-sm font-medium text-emerald-600">{message}</p>}
       {form && <LedgerEntryForm key={form} kind={form} onClose={() => setForm(null)} onSaved={setMessage} />}
       {pending && !form && <p role="alert" className="text-sm text-amber-600">A previous request is unconfirmed. Resolve it before adding another entry.</p>}
+      <StatementUploadPanel key={userId || "anonymous"} />
       <TransactionReviewPanel wallets={accounts} />
       <form onSubmit={apply} className="cf-card space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
