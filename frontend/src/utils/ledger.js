@@ -63,3 +63,25 @@ export function groupLedgerEntries(entries) {
     return [{ key: tx._id, tx, paired: null }];
   });
 }
+
+// Group the already paginated rows by Indian banking month or year.
+// Preserve the transfer-pair semantics and never imply a full-month total
+// when only part of the month is loaded.
+export function groupLedgerByPeriod(entries, grouping="month"){
+  const yearOnly=grouping==="year";
+  const format=new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",year:"numeric",...(yearOnly?{}:{month:"long"})});
+  const keyFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",...(yearOnly?{}:{month:"2-digit"})});
+  const groups=new Map();
+  for(const entry of groupLedgerEntries(entries)){
+    const date=entry.tx.date==null?new Date(NaN):new Date(entry.tx.date);
+    let id="unknown",label="Date unavailable";
+    if(Number.isFinite(date.getTime())){
+      const parts=Object.fromEntries(keyFormat.formatToParts(date).map(({type,value})=>[type,value]));
+      id=yearOnly?parts.year:parts.year+"-"+parts.month;
+      label=format.format(date);
+    }
+    if(!groups.has(id))groups.set(id,{key:id,label,entries:[]});
+    groups.get(id).entries.push(entry);
+  }
+  return [...groups.values()].sort((a,b)=>a.key==="unknown"?1:b.key==="unknown"?-1:b.key.localeCompare(a.key));
+}

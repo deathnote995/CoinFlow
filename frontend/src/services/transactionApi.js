@@ -62,3 +62,23 @@ export async function createTransfer(payload) {
     return response.data;
 
 }
+
+export async function updateClassification(id,payload) {
+    const response=await apiRequest("/transactions/"+encodeURIComponent(id)+"/classification",{
+        method:"PATCH",payload,protectedRequest:true
+    });
+    return response.data;
+}
+export async function reclassifyLegacy() {
+    const response=await apiRequest("/transactions/classification/reclassify",{
+        method:"POST",payload:{},protectedRequest:true,timeoutMs:45000
+    });
+    return response.data;
+}
+
+export async function classifyAmbiguous() {
+    const response=await apiRequest("/transactions/classification/local-ai",{
+        method:"POST",payload:{consent:true},protectedRequest:true,timeoutMs:55000
+    });
+    return response.data;
+}

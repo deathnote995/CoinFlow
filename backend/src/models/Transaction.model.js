@@ -72,6 +72,12 @@ const transactionSchema = new mongoose.Schema({
         default: "General"
     },
 
+    classificationOrigin: { type: String, enum: ["AUTO", "RULE", "USER", "AI"], default: undefined },
+
+    paymentChannel: { type: String, enum: ["UPI","CARD","BANK_TRANSFER","ATM_CASH","AUTO_DEBIT","CHEQUE","BANK_ADJUSTMENT","OTHER"], default: undefined },
+    classificationVersion: { type: Number, default: undefined },
+    aiClassificationVersion: { type: Number, default: undefined },
+
     description: {
         type: String,
         trim: true,

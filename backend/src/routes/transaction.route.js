@@ -1,3 +1,4 @@
+import { updateClassification, reclassifyLegacy, classifyAmbiguous } from "../controllers/transactionClassification.controller.js";
 import express from 'express'
 import { bulkCreateTransactions, createTransaction, getFilteredWalletTransactions, createTransfer } from '../controllers/transaction.controller.js'
 import { getReview, resolveReview } from '../controllers/transactionReview.controller.js'
@@ -21,6 +22,9 @@ router.post('/statements/import',confirmStatementImport)
 router.get('/',getFilteredWalletTransactions)
 router.get('/:transactionId/review',getReview)
 router.patch('/:transactionId/review',resolveReview)
+router.patch("/:transactionId/classification",updateClassification)
+router.post("/classification/reclassify",reclassifyLegacy)
+router.post("/classification/local-ai",classifyAmbiguous)
 
 export default router
 

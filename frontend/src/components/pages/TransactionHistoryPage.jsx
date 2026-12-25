@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import AppSidebarShell from "../layout/AppSidebarShell";
 import StatementUploadPanel from "../dashboard/StatementUploadPanel.jsx";
 import TransactionReviewPanel from "../dashboard/TransactionReviewPanel.jsx";
 import LedgerEntries from "../dashboard/LedgerEntries.jsx";
 import LedgerEntryForm from "../dashboard/LedgerEntryForm.jsx";
 import { useDashboardStore } from "../../store/useDashboardStore.js";
+import { classifyAmbiguous } from "../../services/transactionApi.js";
+import {useAutomaticClassification} from "../../hooks/useAutomaticClassification.js";
 import { fetchWallets } from "../../services/walletApi.js";
 import { useFinancialRefresh } from "../../hooks/useFinancialRefresh.js";
 import { useLedgerHistory } from "../../hooks/useLedgerHistory.js";
@@ -27,9 +29,14 @@ export default function TransactionHistoryPage() {
   const [draft, setDraft] = useState(EMPTY_FILTERS);
   const [applied, setApplied] = useState({});
   const [page, setPage] = useState(1);
+  const [grouping,setGrouping]=useState("month");
   const [filterError, setFilterError] = useState("");
   const [form, setForm] = useState(null);
   const [message, setMessage] = useState("");
+  const classification=useAutomaticClassification();
+  const [classificationBusy,setClassificationBusy]=useState(false);
+  const [classificationError,setClassificationError]=useState("");
+  const classificationLock=useRef(false);
   const [accountReload, setAccountReload] = useState(0);
   const history = useLedgerHistory({ ...applied, page, limit: 20 });
   useFinancialRefresh();
@@ -62,6 +69,28 @@ export default function TransactionHistoryPage() {
     } catch (error) { setFilterError(error.message); }
   };
   const refresh = () => { history.refresh(); void fetchSummary({ force: true }); setAccountReload(n => n + 1); };
+  async function classifyWithAi(){
+    if(classificationLock.current)return;
+    if(!window.confirm("Use your configured local Ollama model? Only sanitized narration cues (which may include names) are sent to the model on the backend machine. No financial amounts, dates or account IDs are sent. Inferred categories may be wrong; income and expense types are not guessed."))return;
+    classificationLock.current=true;setClassificationBusy(true);setClassificationError("");setMessage("");
+    try{
+      let processed=0,updated=0,more=false;
+      do{
+        if(useDashboardStore.getState().currentUser?.id!==userId)return;
+        const result=await classifyAmbiguous();
+        if(useDashboardStore.getState().currentUser?.id!==userId)return;
+        processed+=result.processed;updated+=result.updated;more=result.more;
+        if(result.processed)useDashboardStore.setState(s=>({ledgerRevision:s.ledgerRevision+1}));
+        setMessage("Local AI: "+updated+" categories inferred from "+processed+" entries scanned.");
+      }while(more&&processed<40);
+      setMessage("Local AI: "+updated+" categories inferred from "+processed+" entries scanned."+(more?" Run again to scan the next batch.":" Unclear entries remain unspecified."));
+    }catch(error){setClassificationError(error.message||"Local AI classification failed.");}
+    finally{classificationLock.current=false;setClassificationBusy(false);}
+  }
+  function unspecifiedOnly(){
+    const next={...EMPTY_FILTERS,type:"unclassified",category:"General",reviewStatus:"ACCEPTED"};
+    setDraft(next);setApplied({type:next.type,category:next.category,reviewStatus:next.reviewStatus});setPage(1);setFilterError("");
+  }
   const receipt = history.data;
   const lastPage = Math.max(1, receipt?.totalPages || 1);
 
@@ -70,11 +99,16 @@ export default function TransactionHistoryPage() {
       <div className="cf-card flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-lg font-bold">Transaction history</h2><p className="text-xs" style={{ color: "var(--text-muted)" }}>Record and review transactions from all your accounts.</p></div>
         <div className="flex flex-wrap gap-2">
+          {classification.aiAvailable&&<button type="button" disabled={classificationBusy||classification.busy} onClick={classifyWithAi} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-50" style={{borderColor:"var(--border-color)"}}>{classificationBusy?"Local AI running…":"Try local AI on unknowns"}</button>}
+          <button type="button" onClick={unspecifiedOnly} className="rounded-lg border px-3 py-2 text-xs" style={{borderColor:"var(--border-color)"}}>Unspecified purpose</button>
           <button type="button" onClick={refresh} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--border-color)" }}>Refresh</button>
           {!pending && <><button type="button" disabled={busy} onClick={() => { setForm("manual"); setMessage(""); }} className="cf-btn-primary text-xs">+ Add Transaction</button><button type="button" disabled={busy} onClick={() => { setForm("transfer"); setMessage(""); }} className="rounded-lg border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-color)" }}>Record Transfer</button></>}
           {pending && !form && <button type="button" onClick={() => setForm(pending.kind)} className="cf-btn-primary text-xs">Resolve unconfirmed request</button>}
         </div>
       </div>
+      {classification.busy&&<p role="status" className="text-xs" style={{color:"var(--text-muted)"}}>Automatically classifying previously imported entries…</p>}
+      {(classification.error||classification.more)&&<p role="status" className="text-xs text-amber-600">{classification.error||"More existing entries can be classified."} <button className="font-semibold underline" onClick={classification.retry}>Resume classification</button></p>}
+      {classificationError && <p role="alert" className="text-sm text-red-500">{classificationError}</p>}
       {message && <p role="status" className="text-sm font-medium text-emerald-600">{message}</p>}
       {form && <LedgerEntryForm key={form} kind={form} onClose={() => setForm(null)} onSaved={setMessage} />}
       {pending && !form && <p role="alert" className="text-sm text-amber-600">A previous request is unconfirmed. Resolve it before adding another entry.</p>}
@@ -98,13 +132,16 @@ export default function TransactionHistoryPage() {
       <section className="cf-card">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold">{receipt ? receipt.totalCount + " ledger entries" : "Ledger entries"}</h2>
-          {history.loading && <span role="status" className="text-xs" style={{ color: "var(--text-muted)" }}>Updating…</span>}
+          <div className="flex flex-wrap items-center gap-2">
+            {history.loading && <span role="status" className="text-xs" style={{ color: "var(--text-muted)" }}>Updating…</span>}
+            <label className="flex items-center gap-1.5 text-xs">Group by <select aria-label="Group ledger by" className="rounded-lg border px-2 py-1.5" style={style} value={grouping} onChange={e=>setGrouping(e.target.value)}><option value="month">Month & year</option><option value="year">Year</option></select></label>
+          </div>
         </div>
         {history.error && <p role="alert" className="py-2 text-sm text-red-500">{history.error}{receipt ? " Showing previously loaded data." : ""}</p>}
-        {receipt && <LedgerEntries entries={receipt.data} wallets={accounts} />}
+        {receipt && <LedgerEntries entries={receipt.data} wallets={accounts} grouping={grouping} />}
         {receipt && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <button type="button" disabled={page <= 1 || history.loading} onClick={() => setPage(p => p - 1)} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40" style={{ borderColor: "var(--border-color)" }}>Previous</button>
-          <span className="text-xs">Page {page} of {lastPage}</span>
+          <span className="text-xs">Page {page} of {lastPage} · groups may continue on the next page</span>
           <button type="button" disabled={page >= lastPage || history.loading} onClick={() => setPage(p => p + 1)} className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40" style={{ borderColor: "var(--border-color)" }}>Next</button>
         </div>}
       </section>

@@ -9,11 +9,12 @@ import ThemeToggleButton from "../common/ThemeToggleButton.jsx";
 const NAV_ITEMS = [
     { label: "Dashboard", to: "/dashboard", familyOnly: false },
     { label: "Transactions", to: "/transactions", familyOnly: false },
+    { label: "Accounts", to: "/wallets", familyOnly: false },
     { label: "Family Members", to: "/family", familyOnly: true },
     { label: "Profile & Plan", to: "/settings", familyOnly: false },
 ];
 
-const AppSidebarShell = ({ pageTitle, pageSubtitle, children }) => {
+const AppSidebarShell = ({ pageTitle, pageSubtitle, children, analyticsMode = false }) => {
     const location = useLocation();
     const navigate=useNavigate()
 
@@ -308,11 +309,11 @@ const AppSidebarShell = ({ pageTitle, pageSubtitle, children }) => {
                         </div>
                     </header>
 
-                    <main className="w-full flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+                    <main className={analyticsMode?"w-full min-w-0 flex-1 px-3 py-4 sm:px-5 lg:px-5":"w-full flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8"} style={analyticsMode?{backgroundColor:theme==="dark"?"#111722":"#f4f6fa"}:undefined}>{children}</main>
                 </div>
             </div>
 
-            <Footer />
+            {!analyticsMode && <Footer />}
         </div>
     );
 };

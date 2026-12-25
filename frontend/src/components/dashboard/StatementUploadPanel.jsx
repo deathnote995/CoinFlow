@@ -3,6 +3,7 @@ import StatementPreview from "./StatementPreview.jsx";
 import PdfStatementPreview from "./PdfStatementPreview.jsx";
 import { previewPdfStatement, previewStatement, validateStatementFile, importStatement } from "../../services/statementUploadApi.js";
 import { useDashboardStore } from "../../store/useDashboardStore.js";
+import SupportedStatementGuide from "./SupportedStatementGuide.jsx";
 import StatementAccountConfirmation from "./StatementAccountConfirmation.jsx";
 
 export default function StatementUploadPanel() {
@@ -103,6 +104,7 @@ export default function StatementUploadPanel() {
             <button type="button" className="rounded-lg border px-3 py-2 text-xs font-semibold" style={{ borderColor: "var(--border-color)" }}
                 disabled={importBusy} onClick={() => { if (open) cancel(); setOpen(v => !v); }}>{open ? "Close" : "Import statement"}</button>
         </div>
+        <SupportedStatementGuide />
         {open && <form onSubmit={submit} className="space-y-3">
             <label className="block space-y-1 text-sm">
                 <span className="font-semibold">Statement file (CSV, XLSX or PDF · up to 5 MiB)</span>
@@ -110,7 +112,7 @@ export default function StatementUploadPanel() {
                     className="block w-full rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border-color)" }} />
             </label>
             {selection && <p className="text-xs" style={{ color: "var(--text-muted)" }}>{selection.format.toUpperCase()} · {(selection.sizeBytes / 1024).toFixed(1)} KiB</p>}
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>CSV/XLSX: use Date, Description, Debit and Credit columns (or Amount and Direction). Dates use YYYY-MM-DD or Indian DD/MM/YYYY; workbook must contain one visible sheet with values only. SBI-style statements with the supported column layout can be recognized automatically. Unsupported PDFs show text only.</p>
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>Check supported statements above before uploading. Other PDF layouts may show text only.</p>
             {selection?.format === "pdf" && <label className="block space-y-1 text-sm">
                 <span className="font-semibold">PDF document password (if required)</span>
                 <input ref={passwordRef} type="password" autoComplete="off" maxLength={256} disabled={busy}
@@ -129,7 +131,7 @@ export default function StatementUploadPanel() {
 
                     <StatementPreview result={result} />
 
-                    {result.validRowCount > 0 &&
+                    {!result.importBlockedReason && result.validRowCount > 0 &&
                         result.invalidRowCount === 0 &&
                         result.accountDiscovery && (
 
@@ -150,7 +152,7 @@ export default function StatementUploadPanel() {
 
                         )}
                     {result.closingBalance&&<p className="text-xs" style={{color:"var(--text-muted)"}}>Reconciled historical closing ledger balance: ₹{(result.closingBalance.amountPaise/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}. This is not the bank's current available balance.</p>}
-                    {confirmedSelection&&result.importId&&!receipt&&<button type="button" disabled={importBusy}
+                    {!result.importBlockedReason&&confirmedSelection&&result.importId&&!receipt&&<button type="button" disabled={importBusy}
                         onClick={commit} className="cf-btn-primary text-sm disabled:opacity-50">
                         {importBusy?"Importing…":uncertain?"Retry same import":`Import all ${result.validRowCount} transactions`}
                     </button>}

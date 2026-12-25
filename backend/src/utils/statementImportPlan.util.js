@@ -1,12 +1,12 @@
 import { createHash, createHmac } from "node:crypto";
 import { dateOnlyStart, indianDayBounds } from "./statementIngestion.util.js";
-import { autoCategorizeTransaction } from "../services/categorisation.service.js";
+import { classifyTransaction } from "../services/categorisation.service.js";
 
 export const STATEMENT_NAMESPACE = "bank-statement-v1";
 const hash = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
-export const BANK_NAMES = { SBI:"State Bank of India", AXIS:"Axis Bank", PNB:"Punjab National Bank", HDFC:"HDFC Bank", ICICI:"ICICI Bank" };
+export const BANK_NAMES = { SBI:"State Bank of India", AXIS:"Axis Bank", PNB:"Punjab National Bank", HDFC:"HDFC Bank", ICICI:"ICICI Bank", UCO:"UCO Bank", UNION:"Union Bank of India", BOB:"Bank of Baroda", KOTAK:"Kotak Mahindra Bank", CANARA:"Canara Bank" };
 export function importPlan(data, {now=Date.now(),secret=process.env.ACCOUNT_IDENTITY_SECRET}={}) {
-    if(data.status!=="PREVIEW_READY"||data.invalidRowCount!==0||!data.importRows?.length||
+    if(data.importBlockedReason||data.status!=="PREVIEW_READY"||data.invalidRowCount!==0||!data.importRows?.length||
         data.importRows.length!==data.rowCount) return null;
     const list=data.importRows;
     const evidence={
@@ -26,12 +26,7 @@ export function importPlan(data, {now=Date.now(),secret=process.env.ACCOUNT_IDEN
     const counts=new Map();
     const rows=list.map(row=>{
         const normalizedDescription=row.description.trim().replace(/\s+/g," ");
-        const category=autoCategorizeTransaction(normalizedDescription);
-        // Only recognizable spend categories or explicit earnings are classified.
-        // Other movements can be transfers, ATM withdrawals or investments.
-        const type=row.direction==="DEBIT"&&["Food","Transport","Shopping","Utilities","Entertainment"].includes(category)
-            ?"expense":row.direction==="CREDIT"&&/\b(?:salary|interest|dividend|payroll)\b/i.test(normalizedDescription)
-            ?"income":"unclassified";
+        const {category,type,merchant}=classifyTransaction(normalizedDescription,row.direction);
         const signature=hash([row.date,normalizedDescription,row.direction,row.amountPaise,row.referenceId,row.balancePaise]);
         const occurrence=(counts.get(signature)??0)+1;counts.set(signature,occurrence);
         // A running balance or real reference provides stronger overlap evidence.
@@ -40,7 +35,7 @@ export function importPlan(data, {now=Date.now(),secret=process.env.ACCOUNT_IDEN
         const stable = row.balancePaise!==null || (row.referenceId&&!/^0+$/.test(row.referenceId));
         return {sourceRecordId:hash([stable?"record":"file",stable?signature:sourceSignature,signature,occurrence]),
             date:row.date,datePrecision:"DATE",description:normalizedDescription,
-            direction:row.direction,amountPaise:row.amountPaise,type,category,
+            direction:row.direction,amountPaise:row.amountPaise,type,category,merchant,
             referenceId:row.referenceId,reportedBalancePaise:row.balancePaise};
     });
     // Confirm chronological continuity and never substitute available balance.

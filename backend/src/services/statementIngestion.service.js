@@ -5,7 +5,8 @@ import StatementImport from "../models/StatementImport.model.js";
 import { resolveDiscoveredAccount } from "./accountDiscovery.service.js";
 import { normalizeAccountEvidence, generateAccountIdentityKey, accountFamily } from "../utils/accountIdentity.util.js";
 import { generateDeduplicationKey, generateTransactionFingerprint } from "../utils/hash.util.js";
-import { autoCategorizeTransaction } from "./categorisation.service.js";
+import ClassificationRule from "../models/TransactionClassificationRule.model.js";
+import { withMerchantRule } from "../utils/classification.util.js";
 import { getBalanceAnchor, calculateBalanceFromAnchor } from "./balance.service.js";
 import {
     normalizeBatchId, normalizeRows, normalizeSnapshot, batchDigest,
@@ -17,10 +18,9 @@ const isId = value => /^[a-f0-9]{24}$/i.test(String(value));
 function sameRow(existing, row) {
     return existing.amountPaise === row.amountPaise &&
         existing.direction === row.direction &&
-        existing.type === row.type &&
         existing.description === row.description &&
-        (existing.merchant ?? null) === row.merchant &&
         (existing.referenceId ?? null) === row.referenceId &&
+        (existing.reportedBalancePaise ?? null) === row.reportedBalancePaise &&
         existing.datePrecision === row.datePrecision &&
         new Date(existing.date).toISOString() === row.date;
 }
@@ -129,6 +129,7 @@ export async function processStatementBatch({
         fingerprint:generateTransactionFingerprint({walletId:wallet._id,date:row.date,
             amountPaise:row.amountPaise,direction:row.direction,description:row.description})
     }));
+    const merchantRules = await ClassificationRule.find({userId}).limit(1000).session(session).lean();
     const seen = new Map();
     const toInsert = [];
     for(let i=0;i<staged.length;i+=100) {
@@ -156,9 +157,11 @@ export async function processStatementBatch({
                 (tx.fingerprint===fingerprint || (row.referenceId&&tx.referenceId===row.referenceId) ||
                 (new Date(tx.date)>=start&&new Date(tx.date)<=end&&(row.datePrecision==="DATE"||tx.datePrecision==="DATE"))));
             const reviewReason=duplicate?"POTENTIAL_DUPLICATE":timestampReviewReason(row,anchor);
+            const classified=withMerchantRule(row.description,row.direction,merchantRules);
+            const classification=classified;
             const entry={...row,userId,walletId:wallet._id,currency:"INR",source:"STATEMENT",
                 sourceNamespace:account.sourceNamespace,date:new Date(row.date),
-                category:row.category||autoCategorizeTransaction(row.description,row.merchant||""),
+                ...classification,
                 deduplicationKey,fingerprint,reviewStatus:reviewReason?"NEEDS_REVIEW":"ACCEPTED",reviewReason};
             seen.set(deduplicationKey,entry);
             toInsert.push(entry);

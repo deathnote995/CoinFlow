@@ -32,8 +32,9 @@ function validTransactionPreview(data, format, sizeBytes) {
         data.sizeBytes === sizeBytes && data.parsingPerformed === true && data.transactionsImported === 0 &&
         ["GENERIC_INR_V1","SBI_STYLE_V1","BANK_TABLE_V1","BANK_PDF_V1"].includes(data.adapter) &&
         (format !== "pdf" || ["SBI_STYLE_V1","BANK_PDF_V1"].includes(data.adapter)) &&
-        (data.bankHint === null || ["SBI","AXIS","PNB","HDFC","ICICI"].includes(data.bankHint)) &&
+        (data.bankHint === null || ["SBI","AXIS","PNB","HDFC","ICICI","UCO","UNION","BOB","KOTAK","CANARA"].includes(data.bankHint)) &&
         (data.accountLast4 === null || (typeof data.accountLast4 === "string" && /^\d{4}$/.test(data.accountLast4))) &&
+        (data.importBlockedReason === undefined || (typeof data.importBlockedReason === "string" && data.importBlockedReason.length <= 500 && !data.importId && !data.accountDiscovery)) &&
         Number.isInteger(data.rowCount) && data.rowCount >= 1 && data.rowCount <= 2000 &&
         Number.isInteger(data.validRowCount) && Number.isInteger(data.invalidRowCount) &&
         data.validRowCount >= 0 && data.invalidRowCount >= 0 &&

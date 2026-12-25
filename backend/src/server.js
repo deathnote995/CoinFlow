@@ -1,3 +1,4 @@
+import TransactionClassificationRule from "./models/TransactionClassificationRule.model.js";
 import './config/env.js'
 // import dotenv from 'dotenv'
 // dotenv.config()
@@ -77,7 +78,7 @@ validateOtpConfig()
 const startServer=async()=>{
     try {
         await connectDB()
-        await Promise.all([AccountSourceIdentity.init(), StatementImport.init(), Transaction.init()])
+        await Promise.all([AccountSourceIdentity.init(), StatementImport.init(), Transaction.init(), TransactionClassificationRule.init()])
         app.listen(PORT,()=>{
             logger.info(`Server is listening on ${PORT}`)
         })

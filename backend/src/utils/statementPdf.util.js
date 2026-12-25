@@ -1,3 +1,4 @@
+import { adaptProfiledBankPdf } from "./statementBankProfiles.util.js";
 import { adaptBankPdf } from "./statementBankPdf.util.js";
 import { adaptCenteredSbi } from "./statementSbiCentered.util.js";
 import { adaptSbiPdf } from "./statementSbi.util.js";
@@ -135,7 +136,7 @@ export async function createPdfPreview(bytes, options = {}) {
     const layout = await extractPdfLayout(file, password);
     const raw = summarizePdfLayout(layout, file.length);
     try {
-        const result = adaptCenteredSbi(layout, options) ?? adaptSbiPdf(layout,options) ?? adaptBankPdf(layout,options);
+        const result = adaptCenteredSbi(layout, options) ?? adaptSbiPdf(layout,options) ?? adaptProfiledBankPdf(layout,options) ?? adaptBankPdf(layout,options);
         if (result) return { format:"pdf",sizeBytes:file.length,status:"PREVIEW_READY",
             parsingPerformed:true,transactionsImported:0,...result };
         return {...raw,recognitionMessage:"No supported bank layout matched. Text preview only; no transaction rows recognized."};

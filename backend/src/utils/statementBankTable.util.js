@@ -1,7 +1,7 @@
 import {normalizeStatementTable, headerMap} from "./statementRows.util.js";
 import {StatementUploadError} from "./statementUpload.util.js";
 
-const names={SBI:/\b(?:state bank of india|SBI)\b/i,AXIS:/\baxis bank\b/i,PNB:/\b(?:punjab national bank|PNB)\b/i,HDFC:/\bhdfc bank\b/i,ICICI:/\bicici bank\b/i};
+const names={SBI:/\b(?:state bank of india|SBI)\b/i,AXIS:/\baxis bank\b/i,PNB:/\b(?:punjab national bank|PNB)\b/i,HDFC:/\bhdfc bank\b/i,ICICI:/\bicici bank\b/i,UCO:/\buco bank\b/i,UNION:/\bunion bank of india\b/i,BOB:/\bbank of baroda\b/i,KOTAK:/\bkotak mahindra bank\b/i,CANARA:/\bcanara bank\b/i};
 const text=cell=>String(cell?.value??cell??"").trim();
 const problem=message=>{throw new StatementUploadError(message,422,"BANK_LAYOUT_UNSUPPORTED");};
 export function bankMetadata(lines,options={}){

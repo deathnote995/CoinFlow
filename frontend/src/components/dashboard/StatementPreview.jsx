@@ -20,6 +20,7 @@ export default function StatementPreview({result}) {
         {result.bankHint && <div className="rounded-lg border p-2 text-xs" style={border}>
             {result.bankHint ? "Institution hint: "+result.bankHint : "Institution not confirmed"}{result.accountLast4 ? " · Account ending •••• "+result.accountLast4 : " · Account not identified"}
         </div>}
+        {result.importBlockedReason && <p role="alert" className="rounded-lg border border-red-500/40 p-3 text-xs font-medium text-red-500">{result.importBlockedReason}</p>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             {stats.map(([label,value]) => <div key={label} className="rounded-lg border p-2" style={border}>
                 <p className="text-xs" style={muted}>{label}</p>
