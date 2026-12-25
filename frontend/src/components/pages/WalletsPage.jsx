@@ -164,7 +164,7 @@ const WalletsPage = () => {
                 <div>
                     <h2 className="text-lg font-bold">Your accounts</h2>
                     <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                        Automatic account discovery will be available through statement and SMS integration.
+                        Discover accounts by importing supported bank statements from Transactions. SMS integration comes next.
                     </p>
                 </div>
 

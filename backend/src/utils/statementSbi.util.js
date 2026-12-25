@@ -21,7 +21,7 @@ export function findSbiHeader(table) {
     return index;
 }
 
-function metadata(lines) {
+function metadata(lines, options = {}) {
     const accounts = new Set();
     let bankHint = null;
     for (const line of lines) {
@@ -34,7 +34,7 @@ function metadata(lines) {
     }
     if (accounts.size > 1) fail("Multiple or inconsistent account identifiers detected.");
     const accountLast4 = accounts.size ? [...accounts][0].slice(-4) : null;
-    return {bankHint,accountLast4};
+    return {bankHint,accountLast4, ...(options.includeImportData ? {stableAccountId: [...accounts].find(a=>/^\d{8,20}$/.test(a)) ?? null} : {})};
 }
 
 const months = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
@@ -68,7 +68,7 @@ export function adaptSbiTable(table, options={}) {
     const before=table.slice(0,index);
     if(before.some(row=>dateLike(value(row.cells[0])) || row.cells.filter(cell=>value(cell)).length>2))
         fail("Unexpected table content before the recognized header.");
-    const meta=metadata(before.map(row=>row.cells.map(value).filter(Boolean).join(" ")));
+    const meta=metadata(before.map(row=>row.cells.map(value).filter(Boolean).join(" ")), options);
     const rows=table.slice(index+1);
     // Another header or unexpected metadata within a data table is not an
     // importable statement. Do not silently drop such content.
@@ -166,6 +166,6 @@ export function adaptSbiPdf(layout,options={}) {
             } else fail("Unrecognized transaction or footer line in PDF.");
         }
     }
-    const meta=metadata(preamble);
+    const meta=metadata(preamble,options);
     return {adapter:SBI_ADAPTER,...meta,...normalizeRows(rows,options)};
 }

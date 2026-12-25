@@ -30,9 +30,9 @@ export async function inspectStatement(file, signal) {
 function validTransactionPreview(data, format, sizeBytes) {
     return data?.status === "PREVIEW_READY" && data.format === format &&
         data.sizeBytes === sizeBytes && data.parsingPerformed === true && data.transactionsImported === 0 &&
-        ["GENERIC_INR_V1","SBI_STYLE_V1"].includes(data.adapter) &&
-        (format !== "pdf" || data.adapter === "SBI_STYLE_V1") &&
-        (data.bankHint === null || data.bankHint === "SBI") &&
+        ["GENERIC_INR_V1","SBI_STYLE_V1","BANK_TABLE_V1","BANK_PDF_V1"].includes(data.adapter) &&
+        (format !== "pdf" || ["SBI_STYLE_V1","BANK_PDF_V1"].includes(data.adapter)) &&
+        (data.bankHint === null || ["SBI","AXIS","PNB","HDFC","ICICI"].includes(data.bankHint)) &&
         (data.accountLast4 === null || (typeof data.accountLast4 === "string" && /^\d{4}$/.test(data.accountLast4))) &&
         Number.isInteger(data.rowCount) && data.rowCount >= 1 && data.rowCount <= 2000 &&
         Number.isInteger(data.validRowCount) && Number.isInteger(data.invalidRowCount) &&
@@ -97,4 +97,14 @@ export async function previewPdfStatement(file, password = "", signal) {
         throw new Error("Unexpected PDF preview response.");
     }
     return data;
+}
+
+export async function importStatement(importId, selection, signal) {
+    const response=await apiRequest("/transactions/statements/import", {
+        method:"POST",protectedRequest:true,signal,timeoutMs:120000,
+        payload:{importId,action:selection.action,...(selection.action==="LINK"?{walletId:selection.walletId}:{})}
+    });
+    if(!response?.success||response.data?.status!=="COMPLETED"||!response.data.summary)
+        throw new Error("Unexpected import confirmation. Retry the same import.");
+    return response.data;
 }

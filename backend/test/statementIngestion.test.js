@@ -24,7 +24,7 @@ test("invalid calendar dates and inconsistent directions are rejected", () => {
 });
 test("batch size is bounded", () => {
     assert.throws(() => normalizeRows([]));
-    assert.throws(() => normalizeRows(Array(101).fill(row)));
+    assert.throws(() => normalizeRows(Array(2001).fill(row)));
 });
 test("unsafe or nonpositive money is rejected", () => {
     for (const amountPaise of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "5000"]) {

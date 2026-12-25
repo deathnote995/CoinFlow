@@ -4,7 +4,7 @@ import { StatementUploadError } from "../utils/statementUpload.util.js";
 
 const bytes = Buffer.from(workerData.bytes);
 try {
-    const data = await createStatementPreview(bytes, workerData.format);
+    const data = await createStatementPreview(bytes, workerData.format, {includeImportData:workerData.includeImportData===true});
     parentPort.postMessage({ok:true,data});
 } catch (error) {
     // No XML/CSV parser messages, stack traces or raw data in error response.

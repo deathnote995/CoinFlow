@@ -5,6 +5,8 @@ import {
     MAX_STATEMENT_BYTES, StatementUploadError, inspectStatementBytes,
     createUploadGate, validateUploadHeaders
 } from "../utils/statementUpload.util.js";
+import { importPlan, BANK_NAMES } from "../utils/statementImportPlan.util.js";
+import { statementStage } from "../services/statementStage.service.js";
 import { resolveStatementAccount } from "../services/statementAccountDiscovery.service.js";
 
 // Route-specific parser; do not raise the global JSON body limit.
@@ -31,7 +33,7 @@ function respondError(res, error) {
 // Account discovery performs read-only database queries.
 // No wallet creation, transaction writes, file writes
 // or external network calls.
-function handleStatementUpload(req, res, preview) {
+function handleStatementUpload(req, res, preview, {resolveAccount = resolveStatementAccount, stage = statementStage, planOptions = {}} = {}) {
     res.set("Cache-Control", "no-store");
     if (!req.user?._id) return res.status(401).json({ success: false, message: "Authentication required." });
     const format = req.query.format;
@@ -88,43 +90,25 @@ function handleStatementUpload(req, res, preview) {
                     parsing = true;
                     clearTimeout(timer);
                     if (!Buffer.isBuffer(req.body)) throw new StatementUploadError("The statement is empty or missing.", 400);
-                    data = await previewInWorker(req.body, format, cancellation.signal);
+                    data = await previewInWorker(req.body, format, cancellation.signal, true);
 
-                    // Milestone 7.5: Discover destination account.
-                    if (
-                        data.status === "PREVIEW_READY" &&
-                        data.validRowCount > 0 &&
-                        data.invalidRowCount === 0 &&
-                        !cancellation.signal.aborted
-                    ) {
-
-                        const accountHint = {
-
-                            institutionCode: data.bankHint ?? null,
-
-                            institutionName:
-                                data.bankHint === "SBI"
-                                    ? "State Bank of India"
-                                    : null,
-
-                            accountLast4: data.accountLast4 ?? null
-
-                        };
-
-                        data.accountDiscovery =
-                            await resolveStatementAccount({
-
-                                userId: req.user._id,
-
-                                accountHint
-
-                            });
-
-                    } else {
-
-                        data.accountDiscovery = null;
-
-                    }
+                    const plan = importPlan(data,planOptions);
+                    // Internal normalized rows and full account identity must never
+                    // be present in the client-visible response.
+                    delete data.importRows;
+                    delete data.stableAccountId;
+                    delete data.accountType;
+                    if(plan&&!cancellation.signal.aborted) {
+                        data.accountDiscovery=await resolveAccount({
+                            userId:req.user._id,accountHint:{
+                                institutionCode:data.bankHint??null,
+                                institutionName:BANK_NAMES[data.bankHint]??null,
+                                accountLast4:data.accountLast4??null
+                            }, evidence:plan.evidence
+                        });
+                        data.importId=stage.create(req.user._id,plan);
+                        data.closingBalance=plan.closingBalance;
+                    } else data.accountDiscovery=null;
                 } else {
                     data = inspectStatementBytes(req.body, format);
                 }
@@ -147,4 +131,5 @@ function handleStatementUpload(req, res, preview) {
 }
 
 export const inspectStatementUpload = (req, res) => handleStatementUpload(req, res, false);
-export const previewStatementUpload = (req, res) => handleStatementUpload(req, res, true);
+export const makeStatementPreviewController = (dependencies = {}) => (req,res) => handleStatementUpload(req,res,true,dependencies);
+export const previewStatementUpload = makeStatementPreviewController();

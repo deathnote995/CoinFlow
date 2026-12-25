@@ -8,6 +8,9 @@ import cookieParser from 'cookie-parser'
 import morgan from 'morgan'
 import logger from './utils/logger.js'
 import connectDB from './config/db.js'
+import AccountSourceIdentity from './models/AccountSourceIdentity.model.js'
+import StatementImport from './models/StatementImport.model.js'
+import Transaction from './models/Transaction.model.js'
 
 import transactionRoutes from './routes/transaction.route.js'
 import userRoutes from './routes/user.route.js'
@@ -74,6 +77,7 @@ validateOtpConfig()
 const startServer=async()=>{
     try {
         await connectDB()
+        await Promise.all([AccountSourceIdentity.init(), StatementImport.init(), Transaction.init()])
         app.listen(PORT,()=>{
             logger.info(`Server is listening on ${PORT}`)
         })

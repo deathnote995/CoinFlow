@@ -49,19 +49,19 @@ function readDelimited(text, delimiter, maxRows = MAX_ROWS + 1) {
 }
 
 const aliases = {
-    date: ["date", "transaction date", "txn date"],
-    description: ["description", "narration", "particulars", "transaction description"],
-    debit: ["debit", "debit amount", "withdrawal", "withdrawal amount"],
-    credit: ["credit", "credit amount", "deposit", "deposit amount"],
+    date: ["date", "transaction date", "txn date", "tran date", "transaction date (dd/mm/yyyy)", "posting date"],
+    description: ["description", "narration", "particulars", "transaction description", "transaction particulars", "remarks", "transaction remarks", "narration / particulars"],
+    debit: ["debit", "debit amount", "withdrawal", "withdrawal amount", "withdrawals", "withdrawal amt", "debit amt", "debit (inr)", "withdrawal (inr)", "withdrawal amt (inr)"],
+    credit: ["credit", "credit amount", "deposit", "deposit amount", "deposits", "deposit amt", "credit amt", "credit (inr)", "deposit (inr)", "deposit amt (inr)"],
     amount: ["amount", "transaction amount"],
     direction: ["direction", "dr/cr", "debit/credit"],
-    balance: ["balance", "running balance", "closing balance"],
-    reference: ["reference", "reference id", "transaction reference"],
+    balance: ["balance", "running balance", "closing balance", "balance (inr)", "running balance (inr)"],
+    reference: ["reference", "reference id", "transaction reference", "ref no", "ref no.", "cheque no", "cheque no.", "chq no", "chq no.", "cheque/reference no", "ref/cheque no", "chq/ref no"],
     currency: ["currency", "currency code"]
 };
 const text = value => typeof value === "string" ? value : value?.value ?? "";
 const norm = value => text(value).trim().toLowerCase().replace(/\s+/g, " ");
-function headerMap(header) {
+export function headerMap(header) {
     const map = {};
     for (let i = 0; i < header.length; i++) {
         const field = Object.keys(aliases).find(key => aliases[key].includes(norm(header[i])));
@@ -140,7 +140,7 @@ function money(value, { optional = false, allowNegative = false } = {}) {
     return result;
 }
 
-export function normalizeStatementTable(table, { date1904 = false, now = Date.now() } = {}) {
+export function normalizeStatementTable(table, { date1904 = false, now = Date.now(), includeImportData = false } = {}) {
     if (!Array.isArray(table) || table.length < 2 || table.length > MAX_ROWS + 1) fail("Expected a header and 1–2,000 transaction rows.");
     const { map, pair } = headerMap(table[0].cells);
     const today = new Date(now + 330 * 60000).toISOString().slice(0,10);
@@ -187,6 +187,7 @@ export function normalizeStatementTable(table, { date1904 = false, now = Date.no
     return {
         rowCount: table.length - 1, validRowCount: rows.length, invalidRowCount,
         previewRows: rows.slice(0, PREVIEW_ROWS), errors,
+        ...(includeImportData ? { importRows: rows } : {}),
         previewTruncated: rows.length > PREVIEW_ROWS, errorsTruncated: invalidRowCount > MAX_ERRORS,
         // Strings protect aggregate precision even if many rows sum past safe Number.
         debitTotalPaise: debitTotal.toString(), creditTotalPaise: creditTotal.toString()

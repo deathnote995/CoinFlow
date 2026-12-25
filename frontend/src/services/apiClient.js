@@ -20,7 +20,8 @@ export async function apiRequest(
         payload,
         rawBody,
         protectedRequest = false,
-        signal
+        signal,
+        timeoutMs: customTimeout
     } = {}
 ) {
     if (rawBody !== undefined && payload !== undefined) {
@@ -29,7 +30,7 @@ export async function apiRequest(
     if (rawBody !== undefined && !(rawBody instanceof Blob)) {
         throw new Error("rawBody must be a File or Blob.")
     }
-    const timeoutMs = rawBody !== undefined ? 60000 : 15000
+    const timeoutMs = customTimeout ?? (rawBody !== undefined ? 60000 : 15000)
     const sessionVersion = requestSessionVersion;
     const response = await fetch(
         `${API_BASE_URL}${endpoint}`,

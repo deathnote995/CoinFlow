@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "server":"npx json-server db.json --port 3001",
+    "server": "npx json-server db.json --port 3001",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -30,7 +31,7 @@
     "json-server": "^1.0.0-beta.15",
     "vite": "^8.3.6"
   },
-  "engines":{
-	  "node":">=24 <25"
+  "engines": {
+    "node": ">=24 <25"
   }
 }

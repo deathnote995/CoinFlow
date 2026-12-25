@@ -3,7 +3,7 @@ import Wallet from "../models/Wallet.model.js";
 import Transaction from "../models/Transaction.model.js";
 import StatementImport from "../models/StatementImport.model.js";
 import { resolveDiscoveredAccount } from "./accountDiscovery.service.js";
-import { normalizeAccountEvidence, generateAccountIdentityKey } from "../utils/accountIdentity.util.js";
+import { normalizeAccountEvidence, generateAccountIdentityKey, accountFamily } from "../utils/accountIdentity.util.js";
 import { generateDeduplicationKey, generateTransactionFingerprint } from "../utils/hash.util.js";
 import { autoCategorizeTransaction } from "./categorisation.service.js";
 import { getBalanceAnchor, calculateBalanceFromAnchor } from "./balance.service.js";
@@ -25,28 +25,6 @@ function sameRow(existing, row) {
         new Date(existing.date).toISOString() === row.date;
 }
 
-async function possibleDuplicate({ userId, walletId, row, fingerprint, session }) {
-    const date = new Date(row.date);
-    const { start, end } = indianDayBounds(date);
-
-    // An exact fingerprint or matching reference is only a candidate.
-    // Date-only rows check same-day matching amount/direction because the
-    // timestamp lacks the precision of manually recorded or SMS entries.
-    const signals = [
-        { fingerprint },
-        {
-            date: { $gte: start, $lte: end },
-            ...(row.datePrecision === "DATETIME" ? { datePrecision: "DATE" } : {})
-        }
-    ];
-    if (row.referenceId) signals.push({ referenceId: row.referenceId });
-
-    return Boolean(await Transaction.exists({
-        userId, walletId, amountPaise: row.amountPaise,
-        direction: row.direction, reviewStatus: { $ne: "DUPLICATE" }, $or: signals
-    }).session(session));
-}
-
 function result(batch) {
     return {
         batchId: batch.batchId,
@@ -61,14 +39,19 @@ function result(batch) {
 // normalize statement records, and provide a reliable account ID and stable
 // row identifiers. The caller must never pass the HTTP request body directly.
 export async function processStatementBatch({
-    userId, batchId, evidence, rows, closingBalance = null, decision = null, session
+    userId, batchId, evidence, rows, closingBalance = null, decision = null, selectedWalletId = null, session
 }) {
     if (!session?.inTransaction()) throw new Error("Active database transaction required.");
     if (!isId(userId)) throw new Error("Invalid user ID.");
     userId = String(userId).toLowerCase();
     batchId = normalizeBatchId(batchId);
 
-    const account = normalizeAccountEvidence(evidence);
+    const account = selectedWalletId
+        ? {source:"STATEMENT",sourceNamespace:"bank-statement-v1",stableAccountId:null,
+            institutionCode:evidence?.institutionCode ?? null,accountLast4:evidence?.accountLast4 ?? null,
+            accType:"BankAccount",institutionName:evidence?.institutionName ?? null}
+        : normalizeAccountEvidence(evidence);
+    if(selectedWalletId && !isId(selectedWalletId)) throw new Error("Invalid selected wallet.");
     if (account.source !== "STATEMENT") throw new Error("Only statement ingestion is enabled.");
     const normalizedRows = normalizeRows(rows);
     const snapshot = normalizeSnapshot(closingBalance, normalizedRows);
@@ -76,7 +59,7 @@ export async function processStatementBatch({
     // Discard raw stable ID from anything persisted or returned.
     const { stableAccountId, ...safeAccount } = account;
     const identityKey = generateAccountIdentityKey(userId, account);
-    const safeEvidence = { ...safeAccount, identityKey };
+    const safeEvidence = { ...safeAccount, identityKey, ...(selectedWalletId?{selectedWalletId:String(selectedWalletId)}:{}) };
     const payloadDigest = batchDigest({ account: safeEvidence, rows: normalizedRows, snapshot });
 
     let batch = await StatementImport.findOne({ userId, batchId }).session(session);
@@ -86,9 +69,15 @@ export async function processStatementBatch({
     if (batch?.status === "COMPLETED") return { ...result(batch), duplicateBatch: true };
 
     // Discovery and wallet locks are acquired within the same transaction.
-    const discovery = await resolveDiscoveredAccount({
-        userId, evidence, decision, session
-    });
+    let discovery;
+    if(selectedWalletId) {
+        const selected = await Wallet.findOne({_id:selectedWalletId,userId,isActive:true}).session(session);
+        if(!selected || accountFamily(selected.accType)!=="BANK" ||
+            (account.institutionCode && selected.institutionCode && selected.institutionCode!==account.institutionCode) ||
+            (account.accountLast4 && selected.accountLast4 && selected.accountLast4!==account.accountLast4))
+            throw new Error("Selected wallet is not an eligible active account.");
+        discovery={status:"LINKED",walletId:String(selected._id)};
+    } else discovery = await resolveDiscoveredAccount({userId,evidence,decision,session});
 
     if (!batch) {
         batch = new StatementImport({
@@ -131,51 +120,53 @@ export async function processStatementBatch({
         snapshotStatus: plan.status
     };
 
-    for (const row of normalizedRows) {
-        const deduplicationKey = generateDeduplicationKey({
-            walletId: wallet._id,
-            source: "STATEMENT",
-            sourceNamespace: account.sourceNamespace,
-            sourceRecordId: row.sourceRecordId
+    // Batch reads and writes instead of 3 network round-trips per row.
+    // All checks and inserts remain under the wallet lock and DB transaction.
+    const staged = normalizedRows.map(row => ({
+        row,
+        deduplicationKey: generateDeduplicationKey({walletId:wallet._id,source:"STATEMENT",
+            sourceNamespace:account.sourceNamespace,sourceRecordId:row.sourceRecordId}),
+        fingerprint:generateTransactionFingerprint({walletId:wallet._id,date:row.date,
+            amountPaise:row.amountPaise,direction:row.direction,description:row.description})
+    }));
+    const seen = new Map();
+    const toInsert = [];
+    for(let i=0;i<staged.length;i+=100) {
+        const chunk=staged.slice(i,i+100);
+        const existing=await Transaction.find({userId,deduplicationKey:{$in:chunk.map(x=>x.deduplicationKey)}}).session(session).lean();
+        const exact=new Map(existing.map(tx=>[tx.deduplicationKey,tx]));
+        const filters=chunk.map(({row,fingerprint})=>{
+            const {start,end}=indianDayBounds(new Date(row.date));
+            return {amountPaise:row.amountPaise,direction:row.direction,$or:[
+                {fingerprint}, {date:{$gte:start,$lte:end},...(row.datePrecision==="DATETIME"?{datePrecision:"DATE"}:{})},
+                ...(row.referenceId?[{referenceId:row.referenceId}]:[])
+            ]};
         });
-
-        const existing = await Transaction.findOne({ userId, deduplicationKey }).session(session);
-        if (existing) {
-            if (!sameRow(existing, row)) throw new Error("Statement row ID conflicts with existing transaction data.");
-            summary.duplicates++;
-            continue;
+        const candidates=await Transaction.find({userId,walletId:wallet._id,reviewStatus:{$ne:"DUPLICATE"},$or:filters})
+            .select("amountPaise direction date datePrecision fingerprint referenceId").limit(10001).session(session).lean();
+        if(candidates.length>10000) throw new Error("Too many potential duplicate candidates.");
+        for(const {row,deduplicationKey,fingerprint} of chunk) {
+            const previous=exact.get(deduplicationKey)??seen.get(deduplicationKey);
+            if(previous) {
+                if(!sameRow(previous,row)) throw new Error("Statement row ID conflicts with existing transaction data.");
+                summary.duplicates++; continue;
+            }
+            const {start,end}=indianDayBounds(new Date(row.date));
+            const duplicate=candidates.some(tx=>tx.amountPaise===row.amountPaise && tx.direction===row.direction&&
+                (tx.fingerprint===fingerprint || (row.referenceId&&tx.referenceId===row.referenceId) ||
+                (new Date(tx.date)>=start&&new Date(tx.date)<=end&&(row.datePrecision==="DATE"||tx.datePrecision==="DATE"))));
+            const reviewReason=duplicate?"POTENTIAL_DUPLICATE":timestampReviewReason(row,anchor);
+            const entry={...row,userId,walletId:wallet._id,currency:"INR",source:"STATEMENT",
+                sourceNamespace:account.sourceNamespace,date:new Date(row.date),
+                category:row.category||autoCategorizeTransaction(row.description,row.merchant||""),
+                deduplicationKey,fingerprint,reviewStatus:reviewReason?"NEEDS_REVIEW":"ACCEPTED",reviewReason};
+            seen.set(deduplicationKey,entry);
+            toInsert.push(entry);
+            summary.inserted++;
+            if(reviewReason) summary.needsReview++; else summary.accepted++;
         }
-
-        const fingerprint = generateTransactionFingerprint({
-            walletId: wallet._id, date: row.date, amountPaise: row.amountPaise,
-            direction: row.direction, description: row.description
-        });
-
-        const duplicate = await possibleDuplicate({
-            userId, walletId: wallet._id, row, fingerprint, session
-        });
-
-        const reviewReason = duplicate ? "POTENTIAL_DUPLICATE" : timestampReviewReason(row, anchor);
-        const transaction = new Transaction({
-            ...row,
-            userId,
-            walletId: wallet._id,
-            currency: "INR",
-            source: "STATEMENT",
-            sourceNamespace: account.sourceNamespace,
-            date: new Date(row.date),
-            category: row.category || autoCategorizeTransaction(row.description, row.merchant || ""),
-            deduplicationKey,
-            fingerprint,
-            reviewStatus: reviewReason ? "NEEDS_REVIEW" : "ACCEPTED",
-            reviewReason
-        });
-        await transaction.save({ session });
-
-        summary.inserted++;
-        if (reviewReason) summary.needsReview++;
-        else summary.accepted++;
     }
+    if(toInsert.length) await Transaction.insertMany(toInsert,{session,ordered:true});
 
     // Reconcile using the same logic as 6.2 and 6.3, once per batch.
     let accepted = [];

@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { isValidPaise, isPositivePaise } from "./money.util.js";
 
-export const MAX_BATCH_ROWS = 100;
+export const MAX_BATCH_ROWS = 2000;
 const UUID_V4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const INDIAN_OFFSET_MS = 330 * 60 * 1000;
 const DAY_MS = 86400000;
@@ -48,7 +48,7 @@ export function indianDayBounds(date) {
 
 export function normalizeRows(rows, now = Date.now()) {
     if (!Array.isArray(rows) || rows.length < 1 || rows.length > MAX_BATCH_ROWS) {
-        throw new Error("A batch must contain 1 to 100 rows.");
+        throw new Error("A batch must contain 1 to 2,000 rows.");
     }
 
     return rows.map(row => {
@@ -69,6 +69,7 @@ export function normalizeRows(rows, now = Date.now()) {
         const date = datePrecision === "DATE" ? dateOnlyStart(row.date) : parseUtcInstant(row.date);
         if (date.getTime() > now) throw new Error("Future statement transaction.");
 
+        if(row.reportedBalancePaise != null && !isValidPaise(row.reportedBalancePaise)) throw new Error("Invalid row balance.");
         return {
             sourceRecordId: text(row.sourceRecordId, "source record ID", 256, true),
             amountPaise: row.amountPaise,
@@ -79,7 +80,8 @@ export function normalizeRows(rows, now = Date.now()) {
             category: text(row.category, "category", 100),
             referenceId: text(row.referenceId, "reference ID", 256),
             date: date.toISOString(),
-            datePrecision
+            datePrecision,
+            reportedBalancePaise: row.reportedBalancePaise ?? null
         };
     });
 }
