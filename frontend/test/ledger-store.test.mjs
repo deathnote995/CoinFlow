@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 // Execute the actual store initializer with small in-memory test doubles.
 // No database, React runtime, installed frontend dependencies or live server required.
-const source = await readFile(new URL("../src/store/useDashboardStore.js", import.meta.url), "utf8");
+const source = (await readFile(new URL("../src/store/useDashboardStore.js", import.meta.url), "utf8")).replace(/\r\n/g,"\n");
 let write, transfer, summary;
 globalThis.__coinflowTest = {
   create: initializer => {

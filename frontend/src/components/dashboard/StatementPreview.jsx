@@ -15,7 +15,7 @@ export default function StatementPreview({result}) {
     return <div className="space-y-4 rounded-xl border p-3 sm:p-4" style={border}>
         <div>
             <h3 className="text-sm font-bold">Statement preview</h3>
-            <p className="mt-1 text-xs" style={muted}>{result.adapter === "SBI_STYLE_V1" ? "SBI-style statement layout" : "Generic INR table"} · not verified against the bank. Account, category and duplicates have not been resolved. 0 transactions imported.</p>
+            <p className="mt-1 text-xs" style={muted}>{result.adapter === "SBI_STYLE_V1" ? "SBI-style statement layout" : "Generic INR table"} · not verified against the bank. Account selection is required before import. Categories and duplicates have not been resolved. 0 transactions imported.</p>
         </div>
         {result.adapter === "SBI_STYLE_V1" && <div className="rounded-lg border p-2 text-xs" style={border}>
             {result.bankHint ? "Institution hint: SBI" : "Institution not confirmed"}{result.accountLast4 ? " · Account ending •••• "+result.accountLast4 : " · Account not identified"}

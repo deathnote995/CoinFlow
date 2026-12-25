@@ -5,17 +5,18 @@ import {
     MAX_STATEMENT_BYTES, StatementUploadError, inspectStatementBytes,
     createUploadGate, validateUploadHeaders
 } from "../utils/statementUpload.util.js";
+import { resolveStatementAccount } from "../services/statementAccountDiscovery.service.js";
 
 // Route-specific parser; do not raise the global JSON body limit.
 const readBody = express.raw({ type: "application/octet-stream", limit: MAX_STATEMENT_BYTES, inflate: false });
-const readPdfBody = express.raw({type:"application/octet-stream", limit:MAX_PDF_REQUEST_BYTES, inflate:false});
+const readPdfBody = express.raw({ type: "application/octet-stream", limit: MAX_PDF_REQUEST_BYTES, inflate: false });
 const gate = createUploadGate();
 const deadlineMs = 45_000;
 
 function respondError(res, error) {
     if (res.destroyed || res.headersSent) return;
     if (error instanceof StatementUploadError) {
-        return res.status(error.statusCode).json({ success: false, message: error.message, ...(error.code ? {code:error.code} : {}) });
+        return res.status(error.statusCode).json({ success: false, message: error.message, ...(error.code ? { code: error.code } : {}) });
     }
     if (error?.type === "entity.too.large") return res.status(413).json({ success: false, message: "Statement exceeds the 5 MiB upload limit." });
     if (error?.type === "encoding.unsupported") return res.status(415).json({ success: false, message: "Unsupported request encoding." });
@@ -24,15 +25,19 @@ function respondError(res, error) {
     return res.status(500).json({ success: false, message: "Unable to inspect the statement." });
 }
 
-// Mount AFTER the existing router.use(protect) and the app's CSRF policy.
-// No database access, file writes or external network calls.
+// Mount AFTER the existing router.use(protect)
+// and the app's CSRF policy.
+//
+// Account discovery performs read-only database queries.
+// No wallet creation, transaction writes, file writes
+// or external network calls.
 function handleStatementUpload(req, res, preview) {
     res.set("Cache-Control", "no-store");
     if (!req.user?._id) return res.status(401).json({ success: false, message: "Authentication required." });
     const format = req.query.format;
     if (preview && !["csv", "xlsx", "pdf"].includes(format)) {
-        res.set("Connection","close");
-        return res.status(415).json({success:false,message:"Choose a CSV, XLSX or PDF statement."});
+        res.set("Connection", "close");
+        return res.status(415).json({ success: false, message: "Choose a CSV, XLSX or PDF statement." });
     }
     try {
         validateUploadHeaders({
@@ -84,6 +89,42 @@ function handleStatementUpload(req, res, preview) {
                     clearTimeout(timer);
                     if (!Buffer.isBuffer(req.body)) throw new StatementUploadError("The statement is empty or missing.", 400);
                     data = await previewInWorker(req.body, format, cancellation.signal);
+
+                    // Milestone 7.5: Discover destination account.
+                    if (
+                        data.status === "PREVIEW_READY" &&
+                        data.validRowCount > 0 &&
+                        data.invalidRowCount === 0 &&
+                        !cancellation.signal.aborted
+                    ) {
+
+                        const accountHint = {
+
+                            institutionCode: data.bankHint ?? null,
+
+                            institutionName:
+                                data.bankHint === "SBI"
+                                    ? "State Bank of India"
+                                    : null,
+
+                            accountLast4: data.accountLast4 ?? null
+
+                        };
+
+                        data.accountDiscovery =
+                            await resolveStatementAccount({
+
+                                userId: req.user._id,
+
+                                accountHint
+
+                            });
+
+                    } else {
+
+                        data.accountDiscovery = null;
+
+                    }
                 } else {
                     data = inspectStatementBytes(req.body, format);
                 }
