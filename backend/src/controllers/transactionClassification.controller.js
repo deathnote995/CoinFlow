@@ -92,6 +92,12 @@ export async function classifyAmbiguous(req,res){
             update:{$set:{aiClassificationVersion:AI_CLASSIFIER_VERSION,...(results[i]?{category:results[i],classificationOrigin:"AI"}:{})}}}}));
         await Transaction.bulkWrite(writes,{ordered:false});
         return res.json({success:true,data:{processed:rows.length,updated:results.filter(Boolean).length,more:Boolean(await Transaction.exists(filter))}});
-    }catch{return send(res,503,"Local AI could not complete this batch. Existing classifications were preserved; retry when the model is available.");}
+    }catch(err){console.error("[local-ai]", {
+    name: err?.name,
+    message: err?.message,
+    code: err?.code,
+    cause: err?.cause?.message || err?.cause,
+  });
+        return send(res,503,"Local AI could not complete this batch. Existing classifications were preserved; retry when the model is available.");}
     finally{activeAi.delete(key);}
 }

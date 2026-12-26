@@ -6,6 +6,7 @@ import { resolveDiscoveredAccount } from "./accountDiscovery.service.js";
 import { normalizeAccountEvidence, generateAccountIdentityKey, accountFamily } from "../utils/accountIdentity.util.js";
 import { generateDeduplicationKey, generateTransactionFingerprint } from "../utils/hash.util.js";
 import ClassificationRule from "../models/TransactionClassificationRule.model.js";
+import { extractUpiReference, strongSmsMatch } from "../utils/smsIngestion.util.js";
 import { withMerchantRule } from "../utils/classification.util.js";
 import { getBalanceAnchor, calculateBalanceFromAnchor } from "./balance.service.js";
 import {
@@ -131,6 +132,7 @@ export async function processStatementBatch({
     }));
     const merchantRules = await ClassificationRule.find({userId}).limit(1000).session(session).lean();
     const seen = new Map();
+    const matchedSms = new Set();
     const toInsert = [];
     for(let i=0;i<staged.length;i+=100) {
         const chunk=staged.slice(i,i+100);
@@ -139,12 +141,12 @@ export async function processStatementBatch({
         const filters=chunk.map(({row,fingerprint})=>{
             const {start,end}=indianDayBounds(new Date(row.date));
             return {amountPaise:row.amountPaise,direction:row.direction,$or:[
-                {fingerprint}, {date:{$gte:start,$lte:end},...(row.datePrecision==="DATETIME"?{datePrecision:"DATE"}:{})},
+                {fingerprint}, {date:{$gte:start,$lte:end},...(row.datePrecision==="DATETIME"?{$or:[{datePrecision:"DATE"},{source:"SMS"}]}:{})},
                 ...(row.referenceId?[{referenceId:row.referenceId}]:[])
             ]};
         });
         const candidates=await Transaction.find({userId,walletId:wallet._id,reviewStatus:{$ne:"DUPLICATE"},$or:filters})
-            .select("amountPaise direction date datePrecision fingerprint referenceId").limit(10001).session(session).lean();
+            .select("amountPaise direction date datePrecision fingerprint referenceId description source reviewStatus").limit(10001).session(session).lean();
         if(candidates.length>10000) throw new Error("Too many potential duplicate candidates.");
         for(const {row,deduplicationKey,fingerprint} of chunk) {
             const previous=exact.get(deduplicationKey)??seen.get(deduplicationKey);
@@ -153,7 +155,12 @@ export async function processStatementBatch({
                 summary.duplicates++; continue;
             }
             const {start,end}=indianDayBounds(new Date(row.date));
-            const duplicate=candidates.some(tx=>tx.amountPaise===row.amountPaise && tx.direction===row.direction&&
+            const rrn=extractUpiReference(row.description,row.referenceId);
+            const smsMatch=rrn?candidates.filter(tx=>tx.source==="SMS"&&strongSmsMatch(tx,{...row,date:new Date(row.date),referenceId:rrn})):[];
+            if(smsMatch.length===1&&!matchedSms.has(String(smsMatch[0]._id))){
+                matchedSms.add(String(smsMatch[0]._id));summary.duplicates++;continue;
+            }
+            const duplicate=smsMatch.length>0||candidates.some(tx=>tx.amountPaise===row.amountPaise && tx.direction===row.direction&&
                 (tx.fingerprint===fingerprint || (row.referenceId&&tx.referenceId===row.referenceId) ||
                 (new Date(tx.date)>=start&&new Date(tx.date)<=end&&(row.datePrecision==="DATE"||tx.datePrecision==="DATE"))));
             const reviewReason=duplicate?"POTENTIAL_DUPLICATE":timestampReviewReason(row,anchor);
@@ -176,8 +183,8 @@ export async function processStatementBatch({
     if (anchor) {
         accepted = await Transaction.find({
             userId, walletId: wallet._id, reviewStatus: "ACCEPTED",
-            datePrecision: "DATETIME", date: { $gt: anchor.asOf }
-        }).select("amountPaise direction date datePrecision reviewStatus")
+            $or: [{datePrecision:"DATETIME"},{datePrecision:"DATE",source:"SMS"}], date: { $gt: anchor.asOf }
+        }).select("amountPaise direction date datePrecision reviewStatus source")
             .sort({ date: 1, _id: 1 }).session(session).lean();
     }
     wallet.set(calculateBalanceFromAnchor({ wallet, transactions: accepted }));

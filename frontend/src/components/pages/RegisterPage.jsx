@@ -82,7 +82,7 @@ const RegisterPage = () => {
       <div>
         <h2 className="text-2xl font-bold tracking-tight">Create your account</h2>
         <p style={{ color: "var(--text-muted)" }} className="mt-1 text-sm">
-          Start tracking personal or shared family expenses in minutes.
+          Start tracking personal expenses in minutes.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

@@ -619,7 +619,7 @@ export const processTransaction = async ({
 
                                 reviewStatus: "ACCEPTED",
 
-                                datePrecision: "DATETIME",
+                                $or: [{datePrecision:"DATETIME"},{datePrecision:"DATE",source:"SMS"}],
 
                                 date: {
                                     $gt: balanceAnchor.asOf
@@ -629,7 +629,7 @@ export const processTransaction = async ({
 
                             .select(
                                 "amountPaise direction date " +
-                                "datePrecision reviewStatus"
+                                "datePrecision reviewStatus source"
                             )
 
                             .sort({
@@ -789,7 +789,7 @@ const reconcileTransferWallet = async ({
             walletId: wallet._id,
 
             reviewStatus: "ACCEPTED",
-            datePrecision: "DATETIME",
+            $or: [{datePrecision:"DATETIME"},{datePrecision:"DATE",source:"SMS"}],
 
             date: {
                 $gt: anchor.asOf
@@ -798,7 +798,7 @@ const reconcileTransferWallet = async ({
         })
             .select(
                 "amountPaise direction date " +
-                "datePrecision reviewStatus"
+                "datePrecision reviewStatus source"
             )
             .sort({
                 date: 1,

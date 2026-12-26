@@ -17,7 +17,7 @@ const Footer = () => {
             CoinFlow
           </a>
           <p style={{ color: "var(--text-muted)" }} className="mt-3 text-sm leading-relaxed">
-            Personal and family expense tracking across multiple wallets, categories, and monthly
+            Personal expense tracking across multiple wallets, categories, and monthly
             views.
           </p>
         </div>
@@ -84,7 +84,7 @@ const Footer = () => {
         className="mx-auto mt-10 flex w-full max-w-6xl flex-col items-center justify-between gap-3 border-t px-6 pt-6 text-xs sm:flex-row"
       >
         <p>All rights reserved &copy; {new Date().getFullYear()} CoinFlow</p>
-        <p>Individual &amp; Family Expense Tracking</p>
+        <p>Personal Expense Tracking · Family Sharing Planned</p>
       </div>
     </footer>
   );

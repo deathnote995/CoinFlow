@@ -64,9 +64,9 @@ const FeatureIcon = ({ type }) => {
 const FEATURES = [
   {
     icon: "household",
-    title: "Individual & Shared Family Accounts",
+    title: "Personal Accounts · Family Sharing Planned",
     description:
-      "Use CoinFlow solo for personal finances or link multiple family members under one shared account so everyone can see all transactions and track cumulative household spending together.",
+      "Manage your own finances today. Consent-based household sharing and combined family spending are planned for a later release.",
   },
   {
     icon: "wallets",
@@ -106,10 +106,10 @@ const FeaturesSection = () => {
       <div className="max-w-2xl">
         <span className="cf-badge-accent">Features</span>
         <h2 className="mt-3 text-3xl font-bold tracking-tight">
-          Built for solo control and shared household clarity
+          Built for clarity across your financial accounts
         </h2>
         <p style={{ color: "var(--text-muted)" }} className="mt-2 text-sm sm:text-base">
-          Whether you are managing personal cash flow or tracking family expenses collectively, every
+          When you are managing personal cash flow, every
           tool stays focused and practical.
         </p>
       </div>

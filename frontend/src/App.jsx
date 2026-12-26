@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import CompanionPage from "./components/pages/CompanionPage.jsx";
 import LandingPage from "./components/pages/LandingPage";
 import LoginPage from "./components/pages/LoginPage";
 import RegisterPage from "./components/pages/RegisterPage";
@@ -38,6 +39,7 @@ const App = () => {
           <Route path="/family" element={<FamilyMembersPage />} />
           <Route path="/settings" element={<ProfileSettingsPage />} />
           <Route path="/wallets" element={<WalletsPage />} />
+          <Route path="/companion" element={<CompanionPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

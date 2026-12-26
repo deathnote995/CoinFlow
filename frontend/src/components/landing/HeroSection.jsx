@@ -55,7 +55,7 @@ const HeroPreviewCard = () => (
         </p>
         <p className="mt-1 text-3xl font-bold">₹1,48,250</p>
       </div>
-      <span className="cf-badge-accent">Individual + Family</span>
+      <span className="cf-badge-accent">Individual</span>
     </div>
 
     {/* Mini SVG Sparkline */}
@@ -121,19 +121,19 @@ const HeroSection = () => {
     <section className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-10 px-6 py-16 lg:grid-cols-12">
       <div className="lg:col-span-7">
         <span className="cf-badge-accent mb-4 inline-block">
-          Personal &amp; Shared Household Finance
+          Personal Finance
         </span>
 
         <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-          Track every rupee across wallets, people, and accounts.
+          Track every rupee across wallets and accounts.
         </h1>
 
         <p
           style={{ color: "var(--text-muted)" }}
           className="mt-4 max-w-xl text-base leading-relaxed"
         >
-          Manage multiple wallets on your own or share a household account with family members to
-          track cumulative expenses and view everyone&apos;s transactions in one place.
+          Manage multiple wallets in your personal account to
+          track spending and see your transactions in one place.
         </p>
 
         <div className="mt-7 flex flex-wrap items-center gap-4">

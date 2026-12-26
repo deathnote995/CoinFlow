@@ -140,83 +140,11 @@ export const useDashboardStore = create((set, get) => ({
 
   setMaximizedChartId: (id) => set({ maximizedChartId: id }),
 
-  upgradeToFamilyWithMembers: (newMembersList) => {
-    const owner = get().currentUser;
-    const cleaned = (newMembersList || [])
-      .map((m, idx) => ({
-        id: m.id || `member-${idx + 1}`,
-        name: (m.name || "").trim(),
-        email: (m.email || "").trim(),
-        role: "Member",
-      }))
-      .filter((m) => m.name && m.email);
-
-    if (cleaned.length < 1) {
-      return { ok: false, message: "Add at least one family member to upgrade to Family Plan." };
-    }
-
-    const ownerEntry = {
-      id: owner?.id || "owner",
-      name: owner?.name || "Account Owner",
-      email: owner?.email || "",
-      role: "Owner",
-    };
-
-    set({
-      accountPlan: "family",
-      dashboardView: "family",
-      familyMembers: [ownerEntry, ...cleaned].slice(0, MAX_FAMILY_MEMBERS),
-    });
-    return { ok: true };
-  },
-
-  addFamilyMember: ({ name, email }) => {
-    const { accountPlan, familyMembers } = get();
-    if (accountPlan !== "family") return { ok: false, message: "Upgrade to Family Plan first." };
-    if (familyMembers.length >= MAX_FAMILY_MEMBERS) {
-      return { ok: false, message: `Maximum ${MAX_FAMILY_MEMBERS} members allowed.` };
-    }
-    if (!name.trim() || !email.trim()) {
-      return { ok: false, message: "Name and email are required." };
-    }
-
-    set({
-      familyMembers: [
-        ...familyMembers,
-        {
-          id: `member-${familyMembers.length + 1}`,
-          name: name.trim(),
-          email: email.trim(),
-          role: "Member",
-        },
-      ],
-    });
-    return { ok: true };
-  },
-
-  removeFamilyMember: (memberId) => {
-    const { familyMembers, currentUser } = get();
-    if (currentUser?.id && memberId === currentUser.id && familyMembers.length > 1) {
-      return { ok: false, message: "Owner cannot be removed while other members remain." };
-    }
-    const remaining = familyMembers.filter((m) => m.id !== memberId);
-    if (remaining.length <= 1) {
-      const soloList =
-        remaining.length === 1
-          ? remaining
-          : currentUser?.id
-            ? [{ ...currentUser, role: "Owner" }]
-            : [];
-      set({
-        familyMembers: soloList,
-        accountPlan: "individual",
-        dashboardView: "personal",
-      });
-      return { ok: true, downgraded: true };
-    }
-    set({ familyMembers: remaining });
-    return { ok: true, downgraded: false };
-  },
+  // Family membership requires a persisted, consent-based backend.
+  // Do not simulate an upgrade or change the account plan in memory.
+  upgradeToFamilyWithMembers: () => ({ ok: false, message: "Family plans are not available yet." }),
+  addFamilyMember: () => ({ ok: false, message: "Family plans are not available yet." }),
+  removeFamilyMember: () => ({ ok: false, message: "Family plans are not available yet." }),
 
   fetchDashboardData: async (options = {}) => {
     if (!get().currentUser?.id) return false;

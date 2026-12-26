@@ -10,6 +10,7 @@ const NAV_ITEMS = [
     { label: "Dashboard", to: "/dashboard", familyOnly: false },
     { label: "Transactions", to: "/transactions", familyOnly: false },
     { label: "Accounts", to: "/wallets", familyOnly: false },
+    { label: "Mobile companion", to: "/companion", familyOnly: false },
     { label: "Family Members", to: "/family", familyOnly: true },
     { label: "Profile & Plan", to: "/settings", familyOnly: false },
 ];
@@ -90,12 +91,12 @@ const AppSidebarShell = ({ pageTitle, pageSubtitle, children, analyticsMode = fa
                                     return (
                                         <div
                                             key={item.to}
-                                            title="Upgrade to Family Plan to manage family members"
+                                            title="Family sharing is planned, not currently available"
                                             style={{ color: "var(--text-muted)" }}
                                             className="flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2.5 text-sm opacity-50"
                                         >
                                             <span>{item.label}</span>
-                                            <span className="text-[11px]">Locked</span>
+                                            <span className="text-[11px]">Planned</span>
                                         </div>
                                     );
                                 }

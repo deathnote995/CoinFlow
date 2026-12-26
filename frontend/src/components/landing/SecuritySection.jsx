@@ -1,13 +1,13 @@
 const SECURITY_POINTS = [
   {
-    title: "Account & Member Scoping",
+    title: "Individual Account Scoping",
     detail:
-      "Data stays scoped to your individual account or your approved household members, keeping unrelated users isolated.",
+      "Financial data is scoped to your individual CoinFlow account, keeping unrelated users isolated.",
   },
   {
-    title: "Controlled Sharing & Visibility",
+    title: "Planned Controlled Sharing",
     detail:
-      "Family account members can view shared transactions and cumulative totals without exposing outside accounts.",
+      "Family sharing is not yet available. Any future household view will require each member to explicitly grant access.",
   },
   {
     title: "Privacy-First Tracking",
@@ -22,10 +22,10 @@ const SecuritySection = () => {
       <div className="max-w-2xl">
         <span className="cf-badge-accent">Security</span>
         <h2 className="mt-3 text-3xl font-bold tracking-tight">
-          Structured boundaries for personal and shared records
+          Structured boundaries for personal financial records
         </h2>
         <p style={{ color: "var(--text-muted)" }} className="mt-2 text-sm sm:text-base">
-          Clear access rules so individual and family tracking stay organized and trustworthy.
+          Clear access rules for individual tracking, with consent-based family sharing planned for the future.
         </p>
       </div>
 

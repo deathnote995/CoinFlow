@@ -123,8 +123,7 @@ const AuthSplitLayout = ({ children }) => {
               style={{ color: "var(--text-muted)" }}
               className="mt-3 text-sm leading-relaxed sm:text-base"
             >
-              Track individual wallets or manage a shared family account where everyone can view
-              transactions, monitor cumulative spending, and catch low balances early.
+              Track your wallets, monitor cumulative spending, and catch low balances early.
             </p>
 
             <ul className="mt-6 space-y-3 text-sm">
@@ -138,7 +137,7 @@ const AuthSplitLayout = ({ children }) => {
                 <span style={{ color: "var(--accent)" }} className="font-bold">
                   &#10003;
                 </span>
-                <span>Individual &amp; family plans with shared household visibility</span>
+                <span>Personal tracking today, family sharing planned</span>
               </li>
               <li className="flex items-start gap-2.5">
                 <span style={{ color: "var(--accent)" }} className="font-bold">
@@ -157,7 +156,7 @@ const AuthSplitLayout = ({ children }) => {
             className="mt-8 rounded-xl border p-4"
           >
             <div className="flex items-center justify-between text-xs">
-              <span style={{ color: "var(--text-muted)" }}>Monthly Household Summary</span>
+              <span style={{ color: "var(--text-muted)" }}>Example Monthly Summary</span>
               <span style={{ color: "var(--accent)" }} className="font-semibold">
                 On Track
               </span>

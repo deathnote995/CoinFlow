@@ -247,6 +247,13 @@ const WalletsPage = () => {
                                     </p>
                                 )}
 
+                                {Number.isSafeInteger(wallet.availableBalancePaise) && (
+                                    <div className="rounded-lg p-2.5 text-xs" style={{background:"var(--bg-subtle)"}}>
+                                        <span style={{color:"var(--text-muted)"}}>Bank-reported available balance (SMS)</span>
+                                        <p className="font-bold text-sm">{formatMoney(wallet.availableBalancePaise)}</p>
+                                        <p style={{color:"var(--text-muted)"}}>{wallet.availableBalanceAsOf?new Date(wallet.availableBalanceAsOf).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):""} · Separate from ledger balance</p>
+                                    </div>
+                                )}
                                 {wallet.balanceAsOf && (
                                     <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                                         Balance as of{" "}{new Date(wallet.balanceAsOf).toLocaleString("en-IN")}

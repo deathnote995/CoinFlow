@@ -1,0 +1,12 @@
+.gradle/
+.idea/
+local.properties
+**/build/
+*.iml
+*.jks
+*.keystore
+
+parser-test-out/
+*.pem
+*.crt
+*.key

@@ -390,7 +390,7 @@ export const calculateBalanceFromAnchor = ({
         // Date-only transactions require separate
         // reconciliation logic during ingestion.
 
-        if (transaction.datePrecision !== "DATETIME") {
+        if (transaction.datePrecision !== "DATETIME" && !(transaction.source === "SMS" && transaction.datePrecision === "DATE")) {
             continue;
         }
 

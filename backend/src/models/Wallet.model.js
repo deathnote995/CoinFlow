@@ -116,6 +116,11 @@ const walletSchema = new mongoose.Schema({
         default: null
     },
 
+    // Available is a bank notification snapshot, never a ledger anchor.
+    availableBalancePaise: moneyField(),
+    availableBalanceAsOf: {type:Date,default:null},
+    smsAlertState: {type:new mongoose.Schema({below:{type:Boolean,required:true},asOf:{type:Date,required:true}},{_id:false}),default:undefined},
+
     balanceStatus: {
         type: String,
         enum: BALANCE_STATUSES,

@@ -171,8 +171,8 @@ export async function resolveTransactionReview({ userId, transactionId, input })
                     const anchor = getBalanceAnchor(wallet);
                     const accepted = anchor ? await Transaction.find({
                         userId, walletId: wallet._id, reviewStatus: "ACCEPTED",
-                        datePrecision: "DATETIME", date: { $gt: anchor.asOf }
-                    }).select("amountPaise direction date datePrecision reviewStatus")
+                        $or: [{datePrecision:"DATETIME"},{datePrecision:"DATE",source:"SMS"}], date: { $gt: anchor.asOf }
+                    }).select("amountPaise direction date datePrecision reviewStatus source")
                         .sort({ date: 1, _id: 1 }).session(session).lean() : [];
                     wallet.set(calculateBalanceFromAnchor({ wallet, transactions: accepted }));
                     await wallet.save({ session });

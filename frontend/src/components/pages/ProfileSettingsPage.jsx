@@ -7,6 +7,8 @@ import AppSidebarShell from "../layout/AppSidebarShell";
 import { useDashboardStore } from "../../store/useDashboardStore.js";
 import { useAuthStore } from "../../store/useAuthStore.js";
 import { updateUserProfile } from "../../services/authApi.js";
+import { useFinancialRefresh } from "../../hooks/useFinancialRefresh.js";
+import { profileWalletDetails } from "../../utils/profileWallet.js";
 
 const ProfileSettingsPage = () => {
 
@@ -19,10 +21,14 @@ const ProfileSettingsPage = () => {
   // Existing dashboard state
 
   const accountPlan = useDashboardStore((s) => s.accountPlan);
-  const familyMembers = useDashboardStore((s) => s.familyMembers);
   const wallets = useDashboardStore((s) => s.wallets);
 
-  const isFamily = accountPlan === "family";
+  const walletsLoaded = useDashboardStore((s) => s.walletsLoaded);
+  const walletsLoading = useDashboardStore((s) => s.loading);
+  const walletError = useDashboardStore((s) => s.error);
+  const refreshWallets = useDashboardStore((s) => s.fetchDashboardData);
+
+  useFinancialRefresh();
 
 
   // Profile editing state
@@ -353,9 +359,9 @@ const ProfileSettingsPage = () => {
                   style={{ color: "var(--text-muted)" }}
                   className="mt-1 text-[11px]"
                 >
-                  Default low balance threshold for eligible
-                  wallets. Notifications will be available
-                  after wallet and transaction integration.
+                  Default low balance threshold for eligible wallets.
+                  A paired Android companion can send alerts when supported
+                  SMS updates indicate a low balance.
                 </p>
 
               </div>
@@ -550,9 +556,7 @@ const ProfileSettingsPage = () => {
 
             <h2 className="mt-2 text-lg font-bold">
 
-              {isFamily
-                ? `Family Group (${familyMembers.length}/5)`
-                : "Solo Individual Account"}
+              Individual account
 
             </h2>
 
@@ -561,9 +565,8 @@ const ProfileSettingsPage = () => {
               className="mt-1 text-xs"
             >
 
-              {isFamily
-                ? "Manage household members or downgrade automatically if only 1 member remains."
-                : "Add at least 1 family member to upgrade to a Family Plan."}
+              Family sharing is planned but not active in this release. Your accounts
+              and transactions remain private to your own CoinFlow account.
 
             </p>
 
@@ -574,9 +577,7 @@ const ProfileSettingsPage = () => {
             className="cf-btn-primary inline-block w-fit text-xs"
           >
 
-            {isFamily
-              ? "Manage Family Members →"
-              : "Upgrade to Family Plan →"}
+            View family plan roadmap →
 
           </Link>
 
@@ -617,7 +618,22 @@ const ProfileSettingsPage = () => {
         </div>
 
 
-        {wallets.length === 0 ? (
+        {walletError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"
+            style={{ borderColor: "var(--border-color)" }}>
+            <span className="text-red-500">{walletError}{walletsLoaded ? " Showing the last loaded balances." : ""}</span>
+            {!walletsLoading && (
+              <button type="button" className="cf-btn-primary text-xs" onClick={() => refreshWallets({ force: true })}>Retry</button>
+            )}
+          </div>
+        )}
+
+        {!walletsLoaded ? (
+          <p role="status" className="rounded-xl border border-dashed p-6 text-center text-sm"
+            style={{ borderColor: "var(--border-color)", color: "var(--text-muted)" }}>
+            {walletError ? "Unable to load accounts." : "Loading your accounts…"}
+          </p>
+        ) : wallets.length === 0 ? (
 
           <div
             style={{
@@ -633,7 +649,7 @@ const ProfileSettingsPage = () => {
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
 
-            {wallets.map((w) => (
+            {wallets.map(profileWalletDetails).map((w) => (
 
               <div
                 key={w.id}
@@ -648,16 +664,24 @@ const ProfileSettingsPage = () => {
                   {w.name}
                 </p>
 
-                <p className="mt-1 text-lg font-bold">
-                  ₹{Number(w.balance).toLocaleString("en-IN")}
+                <p style={{ color: "var(--text-muted)" }} className="mt-1 text-[11px]">
+                  {w.type}{w.last4 ? ` · •••• ${w.last4}` : ""}
                 </p>
-
-                <p
-                  style={{ color: "var(--text-muted)" }}
-                  className="text-[11px]"
-                >
-                  {w.type}
+                <p style={{ color: "var(--text-muted)" }} className="mt-3 text-[11px]">
+                  {w.balanceLabel}
                 </p>
+                <p className="text-lg font-bold break-words">{w.balance}</p>
+                {w.status && (
+                  <p style={{ color: "var(--text-muted)" }} className="mt-1 text-[11px] capitalize">
+                    {w.status.toLowerCase()}
+                  </p>
+                )}
+                {w.availableBalance && (
+                  <div className="mt-2 border-t pt-2 text-xs" style={{ borderColor: "var(--border-color)" }}>
+                    <p style={{ color: "var(--text-muted)" }}>Bank-reported available (SMS)</p>
+                    <p className="font-semibold">{w.availableBalance}</p>
+                  </div>
+                )}
 
               </div>
 
